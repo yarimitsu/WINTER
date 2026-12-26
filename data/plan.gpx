@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="WINTER" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>eDNA sites, from edna_candidate_sites_2026-10-10.csv</name></metadata>
+  <wpt lat="60.236232" lon="-152.852633">
+    <name>E01</name>
+    <desc>eDNA site; shallow, Tuxedni Bay up river; charted 1.8 to 5.4 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.214894" lon="-152.742270">
+    <name>E02</name>
+    <desc>eDNA site; shallow, Tuxedni Bay inner; charted 5.4 to 9.1 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.199887" lon="-152.624879">
+    <name>E03</name>
+    <desc>eDNA site; shallow, Tuxedni Bay; charted 1.8 to 5.4 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.220400" lon="-152.506893">
+    <name>E04</name>
+    <desc>eDNA site; shallow, Tuxedni North; charted 1.8 to 5.4 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.194757" lon="-152.480988">
+    <name>E05</name>
+    <desc>eDNA site; deep, Tuxedni Bay near mooring sites; charted 9.1 to 18.2 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.116555" lon="-152.603582">
+    <name>E06</name>
+    <desc>eDNA site; deep, Tuxedni Channel, summer site; charted 36.5 to 54.8 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.065232" lon="-152.534415">
+    <name>E07</name>
+    <desc>eDNA site; deep, Tuxedni Channel entrance summer site; charted 54.8 to 91.4 m MLLW</desc>
+  </wpt>
+  <wpt lat="60.032583" lon="-152.547607">
+    <name>E08</name>
+    <desc>eDNA site; deep, Tuxedni Channel south, summer site; charted 36.5 to 54.8 m MLLW</desc>
+  </wpt>
+  <wpt lat="59.873441" lon="-152.904334">
+    <name>E09</name>
+    <desc>eDNA site; shallow, Chinitna shore; charted 1.8 to 5.4 m MLLW</desc>
+  </wpt>
+  <wpt lat="59.847074" lon="-153.041633">
+    <name>E10</name>
+    <desc>eDNA site; shallow, Chinitna inner; charted 5.4 to 9.1 m MLLW</desc>
+  </wpt>
+  <wpt lat="59.838719" lon="-152.907197">
+    <name>E11</name>
+    <desc>eDNA site; deep, Chinitna open; charted 9.1 to 18.2 m MLLW</desc>
+  </wpt>
+  <wpt lat="59.842597" lon="-152.604807">
+    <name>E12</name>
+    <desc>eDNA site; deep, Inlet summer site; charted 18.2 to 36.5 m MLLW</desc>
+  </wpt>
+</gpx>

@@ -1,19 +1,18 @@
-// gps.js - position sources. No database and no DOM: produces fixes and status
+// gps.js - this device's GPS. No database and no DOM: produces fixes and status
 // messages and hands them to callbacks.
 //
-// One fix shape: {lat, lon, acc, sog (m/s or null), cog (deg T or null), ts, source, gps_time}
+// One fix shape: {lat, lon, acc, sog (m/s or null), cog (deg T or null), ts, source, feed, gps_time}
 //   ts       - this device's clock when the fix arrived (joins with every log record)
 //   gps_time - the receiver's own UTC, where it gives one (serial RMC only)
+//   source   - 'device': navigator.geolocation, the tablet's own GPS chip.
+//              'serial': a USB GPS puck read by the page itself (Web Serial API), in Chrome or
+//              Edge on a laptop. A COM port can be held by one program only (see README).
+//              'laptop-location': Windows' own guess from wifi or the internet address. Shown
+//              on the map, but never recorded: it can be far off, and entries do better with
+//              no position, which they get from another device's GPS when merged.
+//   feed     - the name of the source in the exports
 //
-//   'device' - navigator.geolocation. The tablet's own GPS chip. On a Windows
-//              laptop it is usually wifi positioning, which fails offline.
-//   'serial' - a USB/serial NMEA feed read by the page itself (Web Serial API).
-//              Chrome or Edge on a laptop, over https or localhost. A COM port
-//              can be held by one program only: if the EK80 has it, this
-//              cannot open it (see README, "GPS on the laptop").
-//
-// Only one source feeds the app at a time: two interleaved position streams make
-// a zigzag track that cannot be untangled afterwards.
+// A device has one GPS or none. While a puck is connected nothing else is used.
 
 const GPS = (() => {
   const STALE_MS = 15000;          // no data this long = warn
@@ -21,20 +20,18 @@ const GPS = (() => {
   const RECONNECT_MS = 3000;
   const RMC_PREFERENCE_MS = 5000;  // use GGA only when no RMC has come for this long
   const MAX_SPEED_MS = 25;         // about 49 kn: anything faster between fixes is a GPS jump
+  const DEVICE = 'built-in GPS', PUCK = 'GPS puck';
+  const LAPTOP = typeof navigator !== 'undefined' && /Windows NT/.test(navigator.userAgent);
 
-  const st = {
-    onFix: () => {}, onStatus: () => {},
-    source: 'none', watchId: null,
-    port: null, reader: null, chosen: null, keep: false, everOpened: false, baud: 4800,
-    lastData: 0, lastRmc: 0, lastVtg: null, staleTimer: null, reconnectTimer: null,
-    prev: null,
-  };
-  const status = (msg, bad = false) => st.onStatus(msg, bad);
+  const cb = { onFix: () => {}, onStatus: () => {} };
+  let watchId = null;
+  let puck = null;                 // the serial session, if one is connected
+  let last = null;
+  const status = (msg, bad = false) => cb.onStatus(msg, bad);
 
-  // Speed and course from successive fixes, for devices that report neither
+  // Speed and course from successive fixes, for receivers that report neither
   function fillMotion(fix) {
-    const p = st.prev;
-    st.prev = fix;
+    const p = last && last.source === fix.source ? last : null;
     if ((fix.sog !== null && fix.cog !== null) || !p) return fix;
     const dt = (fix.ts - p.ts) / 1000;
     if (dt <= 0 || dt > 10) return fix;
@@ -44,28 +41,22 @@ const GPS = (() => {
     if (fix.cog === null && d > 5) fix.cog = NAV.bearing(p.lat, p.lon, fix.lat, fix.lon);
     return fix;
   }
-  function emit(fix) { st.lastData = Date.now(); st.onFix(fillMotion(fix)); }
+  function emit(fix) { last = fillMotion(fix); cb.onFix(last); }
 
   // ---------- device location ----------
   function startDevice() {
-    if (st.source === 'serial') return;
-    if (!navigator.geolocation) { status('This device has no location service.', true); return; }
-    if (st.watchId !== null) navigator.geolocation.clearWatch(st.watchId);
-    st.watchId = navigator.geolocation.watchPosition((p) => {
-      if (st.source === 'serial') return;
-      st.source = 'device';
+    if (!navigator.geolocation) { if (!puck) status('This device has no location service.', true); return; }
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = navigator.geolocation.watchPosition((p) => {
+      if (puck) return;
       const c = p.coords;
-      emit({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, ts: Date.now(), source: 'device', gps_time: null,
+      emit({ feed: DEVICE, lat: c.latitude, lon: c.longitude, acc: c.accuracy, ts: Date.now(), source: LAPTOP ? 'laptop-location' : 'device', gps_time: null, fix_time: p.timestamp || null,
         sog: Number.isFinite(c.speed) ? c.speed : null,
         cog: Number.isFinite(c.heading) && c.speed > 0.3 ? c.heading : null });
     }, (e) => {
+      if (puck) return;
       status(e.code === e.PERMISSION_DENIED ? 'Location is not allowed for this site. See Help.' : `Location error: ${e.message}`, true);
     }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
-  }
-  function stopDevice() {
-    if (st.watchId !== null) navigator.geolocation.clearWatch(st.watchId);
-    st.watchId = null;
-    if (st.source === 'device') st.source = 'none';
   }
 
   // ---------- serial NMEA ----------
@@ -81,98 +72,93 @@ const GPS = (() => {
     };
   }
 
-  function handleLine(line) {
-    st.lastData = Date.now();
+  function handleLine(s, line) {
+    s.lastData = Date.now();
     const p = NAV.parseNMEA(line);
     if (!p) return;
     const now = Date.now();
-    if (p.type === 'VTG') { st.lastVtg = { ...p, at: now }; return; }
-    if (p.type === 'RMC') st.lastRmc = now;
-    else if (now - st.lastRmc < RMC_PREFERENCE_MS) return;
-    const vtg = st.lastVtg && now - st.lastVtg.at < 3000 ? st.lastVtg : null;
-    emit({ lat: p.lat, lon: p.lon, acc: p.hdop ? p.hdop * 5 : null, ts: now, source: 'serial', gps_time: p.gps_time,
+    if (p.type === 'VTG') { s.lastVtg = { ...p, at: now }; return; }
+    if (p.type === 'RMC') s.lastRmc = now;
+    else if (now - s.lastRmc < RMC_PREFERENCE_MS) return;
+    const vtg = s.lastVtg && now - s.lastVtg.at < 3000 ? s.lastVtg : null;
+    emit({ feed: PUCK, lat: p.lat, lon: p.lon, acc: p.hdop ? p.hdop * 5 : null, ts: now, source: 'serial', gps_time: p.gps_time,
       sog: p.sog ?? (vtg ? vtg.sog : null), cog: p.cog ?? (vtg ? vtg.cog : null) });
   }
 
-  async function readLoop(port) {
+  async function readLoop(s) {
     const dec = new TextDecoderStream();
-    const closed = port.readable.pipeTo(dec.writable).catch(() => {});
+    const closed = s.port.readable.pipeTo(dec.writable).catch(() => {});
     const reader = dec.readable.getReader();
-    st.reader = reader;
-    const feed = lineBuffer(handleLine);
+    s.reader = reader;
+    const feed = lineBuffer((l) => handleLine(s, l));
     try {
       for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) feed(value); }
     } finally {
       try { reader.releaseLock(); } catch (_) { /* released */ }
-      st.reader = null;
+      s.reader = null;
       await closed;
     }
   }
 
-  function watchSilence() {
-    clearInterval(st.staleTimer);
-    st.staleTimer = setInterval(() => {
-      if (st.source !== 'serial') return;
-      const age = Date.now() - st.lastData;
+  function watchSilence(s) {
+    clearInterval(s.staleTimer);
+    s.staleTimer = setInterval(() => {
+      const age = Date.now() - s.lastData;
       if (age > DEAD_MS) {
-        status(`No GPS data for ${Math.round(age / 1000)} s. Reopening the port.`, true);
-        st.lastData = Date.now();
-        if (st.reader) st.reader.cancel().catch(() => {});
-      } else if (age > STALE_MS) status(`No GPS data for ${Math.round(age / 1000)} s. Check the GPS cable.`, true);
+        status(`${PUCK}: no GPS data for ${Math.round(age / 1000)} s. Reopening the port.`, true);
+        s.lastData = Date.now();
+        if (s.reader) s.reader.cancel().catch(() => {});
+      } else if (age > STALE_MS) status(`${PUCK}: no GPS data for ${Math.round(age / 1000)} s. Check the GPS cable.`, true);
     }, 5000);
   }
 
-  async function closePort() {
-    if (st.reader) { try { await st.reader.cancel(); } catch (_) { /* gone */ } }
-    if (st.port) { try { await st.port.close(); } catch (_) { /* closed */ } }
-    st.port = null;
+  async function closePort(s) {
+    if (s.reader) { try { await s.reader.cancel(); } catch (_) { /* gone */ } }
+    try { await s.port.close(); } catch (_) { /* closed */ }
   }
 
-  const sameDevice = (a, b) => {
-    if (!a || !b || !a.getInfo || !b.getInfo) return false;
-    const x = a.getInfo(), y = b.getInfo();
-    return x.usbVendorId != null && x.usbVendorId === y.usbVendorId && x.usbProductId === y.usbProductId;
-  };
-
-  const openFailure = (err) => `Could not open the GPS port: ${err && err.message ? err.message : err}. ` +
+  const info = (port) => { const i = port.getInfo ? port.getInfo() : {}; return `${i.usbVendorId ?? ''}:${i.usbProductId ?? ''}`; };
+  const openFailure = (err) => `Could not open the ${PUCK}: ${err && err.message ? err.message : err}. ` +
     'A COM port can be used by only one program at a time. If the EK80 (or another program or tab) has it, ' +
     'see README "GPS on the laptop".';
 
-  // Runs for the rest of the session; reconnects after an unplug or sleep.
-  async function session(port) {
-    st.keep = true; st.chosen = port;
+  // Runs for the rest of the session; reconnects after an unplug or sleep. The port is already open.
+  async function run(s) {
     let opened = true;
-    while (st.keep) {
+    while (s.keep) {
       try {
-        if (!opened) await port.open({ baudRate: st.baud });
+        if (!opened) await s.port.open({ baudRate: s.baud });
         opened = false;
-        st.everOpened = true; st.port = port; st.source = 'serial'; st.lastData = Date.now();
-        stopDevice();
-        watchSilence();
-        status(`Serial GPS connected at ${st.baud} baud. Waiting for a fix.`);
-        await readLoop(port);
-        if (st.keep) status('Serial GPS disconnected. Retrying.', true);
+        s.lastData = Date.now();
+        watchSilence(s);
+        status(`${PUCK} connected at ${s.baud} baud. Waiting for a fix.`);
+        await readLoop(s);
+        if (s.keep) status(`${PUCK} disconnected. Retrying.`, true);
       } catch (err) {
-        if (!st.keep) break;
-        if (!st.everOpened) { status(openFailure(err), true); break; }
-        status(`Serial GPS error: ${err.message}. Retrying.`, true);
+        if (s.keep) status(`${PUCK}: ${err.message}. Retrying.`, true);
       }
-      await closePort();
-      if (!st.keep) break;
-      await new Promise((r) => { st.reconnectTimer = setTimeout(r, RECONNECT_MS); });
+      clearInterval(s.staleTimer);
+      await closePort(s);
+      if (!s.keep) break;
+      await new Promise((r) => { setTimeout(r, RECONNECT_MS); });
+      // Plugged back in, it may be a new port object
       const granted = await navigator.serial.getPorts();
-      const match = granted.find((p) => p === st.chosen || sameDevice(p, st.chosen));
-      if (match) port = match;
+      s.port = granted.find((p) => p === s.port) || granted.find((p) => info(p) === s.info) || s.port;
     }
-    clearInterval(st.staleTimer);
-    await closePort();
-    if (st.source === 'serial') st.source = 'none';
+  }
+
+  async function start(port, baud) {
+    const s = { baud, port, info: info(port), keep: true, reader: null, lastData: 0, lastRmc: 0, lastVtg: null, staleTimer: null };
+    try { await port.open({ baudRate: baud }); } catch (err) { status(openFailure(err), true); return false; }
+    puck = s;
+    run(s);
+    return true;
   }
 
   // Must run from a click: the port picker is only allowed after a user gesture.
   async function connectSerial(baud) {
-    if (!serialSupported()) { status('This browser cannot read a serial port. Use Chrome or Edge on the laptop.', true); return false; }
-    st.baud = baud || st.baud;
+    if (puck) return true;
+    if (!serialSupported()) { status('This browser cannot read a GPS puck. Use Chrome or Edge on the laptop.', true); return false; }
     let port;
     try {
       port = await navigator.serial.requestPort();
@@ -180,24 +166,29 @@ const GPS = (() => {
       status(err && err.name === 'NotFoundError' ? 'No port chosen.' : `Could not choose a port: ${err.message}`, true);
       return false;
     }
-    st.everOpened = false;
-    try { await port.open({ baudRate: st.baud }); } catch (err) { status(openFailure(err), true); return false; }
-    session(port);
-    return true;
+    return start(port, baud);
+  }
+
+  // After a restart: the puck that was connected (from serial()), if Chrome still allows its port
+  async function reopen(was) {
+    if (!was || puck || !serialSupported()) return;
+    const port = (await navigator.serial.getPorts()).find((p) => info(p) === was.info);
+    if (!port || !(await start(port, was.baud))) status(`Connect the ${PUCK} again (Log tab).`, true);
   }
 
   async function disconnectSerial() {
-    st.keep = false;
-    clearTimeout(st.reconnectTimer);
-    clearInterval(st.staleTimer);
-    await closePort();
-    st.source = 'none';
-    status('Serial GPS disconnected. Using this device\'s location.');
+    const s = puck;
+    if (!s) return;
+    s.keep = false; puck = null; last = null;
+    clearInterval(s.staleTimer);
+    await closePort(s);
+    status(`${PUCK} disconnected.`);
     startDevice();
   }
 
-  function init({ onFix, onStatus }) { st.onFix = onFix; st.onStatus = onStatus; }
+  function init(callbacks) { Object.assign(cb, callbacks); }
 
-  return { STALE_MS, init, startDevice, stopDevice, serialSupported, connectSerial, disconnectSerial,
-    source: () => st.source, watching: () => st.watchId !== null || st.source === 'serial', _handleLine: handleLine };
+  return { STALE_MS, DEVICE, LAPTOP, init, startDevice, serialSupported, connectSerial, disconnectSerial, reopen,
+    serial: () => puck && { baud: puck.baud, info: puck.info }, watching: () => watchId !== null || !!puck,
+    records: (f) => f.source !== 'laptop-location' };
 })();

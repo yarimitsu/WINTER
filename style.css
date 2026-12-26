@@ -49,6 +49,7 @@ button:disabled { opacity: .45; cursor: default; }
 #readout h1 { margin: 0; font-size: 21px; white-space: nowrap; }
 #readout .cell { padding: 6px 14px; min-width: 96px; border-left: 1px solid var(--border); }
 #readout .wide { flex: 1; min-width: 0; }
+#readout .position { flex: none; }          /* the position is never cut off; the depth cell gives way */
 #readout b { font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #readout .sub { margin-left: 8px; white-space: nowrap; }
 #r-pos { font-size: 22px !important; }
@@ -175,7 +176,19 @@ select { width: auto; min-height: 52px; }
 #l-table tr { cursor: pointer; }
 #l-table tr:hover td { background: rgba(135, 206, 235, .08); }
 #l-table .t-op { font-weight: 700; color: var(--primary); }
-#l-table .nopos { color: #ffb4ab; }
+#l-devices, #l-days { width: 100%; border-collapse: collapse; font-size: 14px; }
+#l-devices th, #l-days th { text-align: left; padding: 4px 6px; font-size: 12px; color: var(--text2); }
+#l-devices td, #l-days td { padding: 4px 6px; border-top: 1px solid var(--border); }
+#l-days { font-variant-numeric: tabular-nums; }
+.show select, .show-days { min-height: 44px; }
+#l-days-wrap { max-height: 40vh; overflow-y: auto; margin-bottom: 10px; }
+#l-days td:first-child { white-space: nowrap; }
+.day-btns { display: flex; gap: 6px; justify-content: flex-end; }
+.day-btns button { min-height: 38px; padding: 0 12px; font-size: 14px; }
+#l-table .t-date, #l-table .t-date:hover td { cursor: default; background: var(--glacier); }
+#l-table .t-date td { font-weight: 700; color: var(--text2); }
+.show { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; color: var(--text2); }
+.nopos, #l-table .nopos { color: #ffb4ab; }
 #l-gps.live { background: var(--ok); border-color: var(--ok); color: #fff; }
 
 .modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); }
@@ -192,6 +205,9 @@ select { width: auto; min-height: 52px; }
   #r-pos { font-size: 18px !important; }
   #buttons { gap: 6px; }
   #buttons button { padding: 0 11px; }
+}
+@media (max-width: 900px) {
+  #readout .position .sub { display: block; margin-left: 0; }
 }
 @media (max-width: 760px) {
   #readout { flex-wrap: wrap; }

@@ -8,6 +8,7 @@ const TOUCH_MS = 10000;          // a touched place keeps the depth readout this
 const MIN_COURSE_MS = 0.6;       // m/s (about 1.2 kn); below this GPS course is noise
 const TRACK_MIN_MS = 5000;       // track point spacing: at least 5 s ...
 const TRACK_MIN_M = 10;          // ... and 10 m apart, or 60 s apart when stopped
+const TRACK_MAX_ACC_M = 100;     // rougher positions (a laptop's wifi location) are not recorded
 const TRACK_GAP_MS = 120000;     // points further apart than this are not joined by a line
 const NEW_TRACK_AFTER_MS = 6 * 3600000;   // a recording resumed after this long becomes a new track
 const EXPORT_NAG_MS = 8 * 3600000;        // unexported data older than this: remind
@@ -23,6 +24,7 @@ const NOAA_ZOOMS = [8, 9, 10, 11, 12, 13];
 const NOAA_ZOOMS_TUXEDNI = { z: 14, s: 59.95, w: -152.95, n: 60.3, e: -152.4 };   // extra detail in the priority area
 
 const state = {
+  view: 'recent', dates: [], viewListeners: [],
   map: null, cfg: null, chart: null, items: [], unit: 'ft',
   fix: null, course: null, follow: true, stale: false, gpsError: '', msgUntil: 0,
   waypoints: [], plan: [], tracks: [], rec: null, target: null, editing: null,
@@ -316,7 +318,7 @@ function onFix(f) {
   $('#r-cog').textContent = state.course !== null ? NAV.fmtBearing(state.course) : '-';
   $('#r-pos').textContent = NAV.fmtLatLon(f.lat, f.lon);
   $('#r-acc').textContent = f.acc ? `±${Math.round(f.acc)} m` : '';
-  $('#r-src').textContent = f.source === 'serial' ? '(serial GPS)' : '';
+  $('#r-src').textContent = f.source === 'serial' ? '(GPS puck)' : f.source === 'laptop-location' ? '(rough, not recorded)' : '';
   checkStale();
   updateGoto();
   recordFix(f);
@@ -340,6 +342,9 @@ function checkStale() {
   if (Date.now() < state.msgUntil) return;
   if (state.gpsError) showAlert(state.gpsError, true, false);
   else if (state.fix && state.stale) showAlert(`GPS LOST. Position is ${Math.round(age / 1000)} seconds old.`, true, false);
+  else if (state.rec && Date.now() - state.rec.savedAt > 90000) {
+    showAlert(`Recording is on, but NO track points are being saved: ${state.rec.rough ? `this device's location is too rough (±${Math.round(state.rec.rough)} m)` : GPS.LAPTOP && !GPS.serial() ? 'no GPS puck is connected' : 'no GPS position'}.`, true, false);
+  }
   else $('#alert').classList.add('hidden');
 }
 
@@ -430,7 +435,7 @@ function updateGoto() {
 
 // ---------- waypoints ----------
 async function refreshWaypoints() {
-  state.waypoints = await DB.getAll('waypoints');
+  state.waypoints = await DB.getLive('waypoints');
   state.wptLayer.clearLayers();
   for (const w of state.waypoints) {
     L.marker([w.lat, w.lon], { icon: wptIcon }).on('click', () => editWaypoint(w))
@@ -483,7 +488,7 @@ function editWaypoint(w) {
 
 async function saveWaypoint() {
   const w = state.editing;
-  const rec = { id: w.id || `${state.cfg.device_id}_${DB.uuid()}`, lat: w.lat, lon: w.lon, created: w.created || Date.now(),
+  const rec = { id: w.id || `${state.cfg.device_id}_${DB.uuid()}`, lat: w.lat, lon: w.lon, created: w.created || Date.now(), modified: w.modified,
     name: $('#e-name').value.trim() || $('#e-name').placeholder, notes: $('#e-notes').value.trim() };
   try { await DB.put('waypoints', rec); } catch (err) { say(`Waypoint NOT saved: ${err.message}`, true, 8000); return; }
   panel(null);
@@ -494,7 +499,7 @@ async function saveWaypoint() {
 async function deleteWaypoint() {
   const b = $('#e-delete');
   if (b.textContent === 'Delete') { b.textContent = 'Tap again to delete'; return; }
-  try { await DB.del('waypoints', state.editing.id); } catch (err) { say(`NOT deleted: ${err.message}`, true, 8000); return; }
+  try { await DB.markDeleted('waypoints', state.editing); } catch (err) { say(`NOT deleted: ${err.message}`, true, 8000); return; }
   panel(null);
   await refreshWaypoints();
 }
@@ -510,10 +515,41 @@ function trackSegments(points) {
   return segs;
 }
 
+// The dates shown on the map, in the lists and in the exports: 'recent', 'all' or one date.
+// Every start of the app is back on 'recent', so that an old date is not left showing.
+const RECENT_DAYS = 14;
+function range() {
+  if (state.view === 'all') return { from: 0, to: Infinity };
+  if (state.view === 'recent') return { from: NAV.akDayStart(NAV.addDays(NAV.akDate(Date.now()), 1 - RECENT_DAYS)), to: Infinity };
+  return { from: NAV.akDayStart(state.view), to: NAV.akDayStart(NAV.addDays(state.view, 1)) };
+}
+const inView = (ts) => { const r = range(); return ts >= r.from && ts < r.to; };
+async function setView(v) {
+  state.view = v;
+  setDates(state.dates);
+  for (const fn of state.viewListeners) fn();
+  await refreshTracks();
+}
+// Something new is always seen, whatever was being looked at
+const showNow = () => { if (!inView(Date.now())) setView('recent').catch((err) => console.error(err)); };
+function setDates(dates) {
+  state.dates = dates;
+  const all = [...new Set([...dates, ...(/^\d/.test(state.view) ? [state.view] : [])])].sort().reverse();
+  for (const s of document.querySelectorAll('.show-days')) {
+    if (s === document.activeElement && s.options.length === all.length + 2) { s.value = state.view; continue; }
+    s.replaceChildren(...[['recent', `Last ${RECENT_DAYS} days`], ['all', 'All dates'], ...all.map((d) => [d, d])].map(([v, t]) => new Option(t, v)));
+    s.value = state.view;
+  }
+}
+
 async function refreshTracks() {
-  state.tracks = (await DB.getAll('tracks')).sort((a, b) => b.start_ts - a.start_ts);
+  const { from, to } = range(), every = await DB.getLive('tracks');
+  state.tracks = every.filter((t) => t.imported || (state.rec && state.rec.track.id === t.id) || (t.start_ts < to && (t.end_ts || Date.now()) >= from)).sort((a, b) => b.start_ts - a.start_ts);
+  state.tracksHidden = every.length - state.tracks.length;
   state.trackLayer.clearLayers();
+  if (state.rec) state.rec.line = null;      // the next point starts a new line on the map
   state.trackLines = {};
+  state.devices = await BACKUP.devices();
   for (const t of state.tracks) {
     const pts = (await DB.pointsOf(t.id)).sort((a, b) => a.ts - b.ts);
     t.n = pts.length;
@@ -532,13 +568,16 @@ async function refreshTracks() {
 
 function renderTracks() {
   const box = $('#trk-list');
-  box.textContent = state.tracks.length ? '' : 'No tracks yet. Tap Track to record one.';
+  const hidden = state.tracksHidden ? `${count(state.tracksHidden, 'track')} from other dates not shown.` : '';
+  $('#trk-hidden').textContent = hidden;
+  box.textContent = state.tracks.length || hidden ? '' : 'No tracks yet. Tap Track to record one.';
   for (const t of state.tracks) {
     const open = document.createElement('button'); open.className = 'open';
     const recNow = state.rec && state.rec.track.id === t.id;
     open.textContent = t.name + (recNow ? ' (recording)' : '');
     const sub = document.createElement('span'); sub.className = 'lab';
-    sub.textContent = `${t.km.toFixed(1)} km, ${count(t.n, 'point')}`;
+    const other = !t.imported && t.device_id !== state.cfg.device_id ? `, from ${BACKUP.nameOf(state.devices.get(t.device_id), t.device_id)}` : '';
+    sub.textContent = `${t.km.toFixed(1)} km, ${count(t.n, 'point')}${other}`;
     open.append(sub);
     open.onclick = () => { const ls = state.trackLines[t.id]; if (ls && ls.length) { setFollow(false); state.map.fitBounds(L.featureGroup(ls).getBounds().pad(0.1)); panel(null); } };
     const run = document.createElement('button'); run.textContent = 'Run';
@@ -548,7 +587,7 @@ function renderTracks() {
     del.onclick = async () => {
       if (del.textContent === 'Delete') { del.textContent = 'Sure?'; return; }
       if (recNow) await stopTrack();
-      await DB.delPointsOf(t.id); await DB.del('tracks', t.id);
+      await DB.markDeleted('tracks', t);
       await refreshTracks();
     };
     const row = document.createElement('div'); row.className = 'item'; row.append(open, run, del);
@@ -556,12 +595,17 @@ function renderTracks() {
   }
 }
 
+const newTrack = (ts) => ({ id: `${state.cfg.device_id}_${DB.uuid()}`, device_id: state.cfg.device_id, name: `Track ${NAV.fmtAK(ts).slice(0, 16)}`, start_ts: ts, end_ts: null });
+let startingTrack = false;
 async function startTrack() {
-  const now = Date.now();
-  const t = { id: `${state.cfg.device_id}_${DB.uuid()}`, device_id: state.cfg.device_id, name: `Track ${NAV.fmtAK(now).slice(0, 16)}`, start_ts: now, end_ts: null };
-  await DB.put('tracks', t);
-  state.rec = { track: t, last: null, line: null };
-  saveSetting('rec', t.id);
+  if (state.rec || startingTrack) return;
+  if (GPS.LAPTOP && !GPS.serial()) { say('Nothing to record: no GPS puck is connected (Log tab). Entries here get their positions from another device when merged.', true, 10000); return; }
+  if (!state.cfg) { say('NOT recording: saved data could not be opened. Close and reopen the app.', true, 10000); return; }
+  startingTrack = true;
+  showNow();
+  const now = Date.now(), t = newTrack(now);
+  try { await DB.put('tracks', t); } catch (err) { say(`NOT recording: ${err.message}`, true, 10000); return; } finally { startingTrack = false; }
+  state.rec = { track: t, last: null, line: null, savedAt: now };
   showTrackButtons();
   if (!GPS.watching()) startGPS();
   await refreshTracks();
@@ -570,9 +614,8 @@ async function startTrack() {
 async function stopTrack() {
   if (!state.rec) return;
   state.rec.track.end_ts = Date.now();
-  await DB.put('tracks', state.rec.track);
+  try { await DB.put('tracks', state.rec.track); } catch (err) { state.rec.track.end_ts = null; say(`Track NOT stopped: ${err.message}`, true, 8000); return; }
   state.rec = null;
-  saveSetting('rec', '');
   await refreshTracks();
   showTrackButtons();
   say('Track stopped.');
@@ -583,31 +626,53 @@ function showTrackButtons() {
   for (const fn of state.trackListeners) fn(!!state.rec);
 }
 
+// At midnight (Alaska) the recording goes on in a new track, so every track belongs to one date.
+// The new one is saved before the old one is closed: a crash in between leaves both open, and
+// resumeTrack closes the older.
+async function nextDay(r, ts) {
+  if (r.rolling) return false;
+  r.rolling = true;
+  const t = newTrack(ts), old = r.track;
+  try {
+    await DB.put('tracks', t);
+    await DB.put('tracks', { ...old, end_ts: r.last ? r.last.ts : old.start_ts });
+  } catch (err) { r.rolling = false; say(`New day's track NOT started, still on yesterday's: ${err.message}`, true, 8000); return false; }
+  if (state.rec !== r) { await DB.markDeleted('tracks', t); return false; }        // stopped meanwhile
+  state.rec = { track: t, last: null, line: null, savedAt: r.savedAt };
+  return true;
+}
+
 async function recordFix(f) {
-  const r = state.rec;
-  if (!r || (f.acc && f.acc > 100)) return;
+  let r = state.rec;
+  if (r && GPS.records(f) && !(f.acc > TRACK_MAX_ACC_M) && NAV.akDate(f.ts) > NAV.akDate(r.track.start_ts)) {
+    if (!(await nextDay(r, f.ts))) { if (r.rolling) return; } else { r = state.rec; refreshTracks().catch((err) => console.error(err)); }
+  }
+  if (!r || !GPS.records(f)) return;
+  if (f.acc && f.acc > TRACK_MAX_ACC_M) { r.rough = f.acc; return; }                 // checkStale says so if it goes on
   const last = r.last;
   if (last) {
     const dt = f.ts - last.ts, d = NAV.distanceM(last.lat, last.lon, f.lat, f.lon);
     if (dt < TRACK_MIN_MS || (d < TRACK_MIN_M && dt < 60000)) return;
   }
   const p = { id: `${state.cfg.device_id}_${DB.uuid()}`, track_id: r.track.id, device_id: state.cfg.device_id, ts: f.ts, lat: f.lat, lon: f.lon,
-    sog: f.sog, cog: f.cog, acc: f.acc, source: f.source, gps_time: f.gps_time };
+    sog: f.sog, cog: f.cog, acc: f.acc, source: f.source, feed: f.feed, gps_time: f.gps_time, fix_time: f.fix_time || null };
   r.last = p;
-  try { await DB.put('track_points', p); } catch (err) { say(`Track point NOT saved: ${err.message}`, true, 6000); return; }
-  if (!r.line || (last && p.ts - last.ts > TRACK_GAP_MS)) {
-    r.line = L.polyline([], { color: '#ff5a1f', weight: 3, opacity: 0.9, interactive: false }).addTo(state.trackLayer);
+  try { await DB.put('track_points', p); } catch (err) { r.last = last; say(`Track point NOT saved: ${err.message}`, true, 6000); return; }     // tried again with the next fix
+  r.savedAt = Date.now(); r.rough = null;
+  const joined = last && p.ts - last.ts <= TRACK_GAP_MS;
+  if (!r.line || !joined) {
+    r.line = L.polyline(joined ? [[last.lat, last.lon]] : [], { color: '#ff5a1f', weight: 3, opacity: 0.9, interactive: false }).addTo(state.trackLayer);
   }
   r.line.addLatLng([p.lat, p.lon]);
 }
 
 async function resumeTrack() {
-  const id = setting('rec', '');
-  if (!id) return;
-  const t = await DB.get('tracks', id);
-  if (!t || t.end_ts) { saveSetting('rec', ''); return; }
-  const pts = (await DB.pointsOf(id)).sort((a, b) => a.ts - b.ts);
-  const last = pts[pts.length - 1] || null;
+  // The database itself says what was recording: this device's track with no end
+  const open = (await DB.getLive('tracks')).filter((x) => x.device_id === state.cfg.device_id && !x.imported && !x.end_ts).sort((a, b) => b.start_ts - a.start_ts);
+  if (!open.length) return;
+  const lastOf = async (x) => (await DB.pointsOf(x.id)).reduce((m, p) => (!m || p.ts > m.ts ? p : m), null);
+  for (const x of open.slice(1)) { const p = await lastOf(x); x.end_ts = p ? p.ts : x.start_ts; await DB.put('tracks', x); }
+  const t = open[0], last = await lastOf(t);
   if (last && Date.now() - last.ts > NEW_TRACK_AFTER_MS) {
     // Left recording overnight (or the app was closed for hours): close that
     // track where it stopped and start today's as a new one
@@ -616,7 +681,7 @@ async function resumeTrack() {
     await startTrack();
     return;
   }
-  state.rec = { track: t, last, line: null };
+  state.rec = { track: t, last, line: null, savedAt: Date.now() };
   showTrackButtons();
   startGPS();                   // keep recording after a crash or restart without a tap
 }
@@ -629,17 +694,22 @@ function download(name, text, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+// 2027-02-10_winter_log_Tablet_..., or 2027-02-10_to_2027-02-14_winter_log_Tablet_...
+const exportName = (what, from, to, ext) => `${from ? `${from}${to > from ? `_to_${to}` : ''}_` : ''}winter_${what}_${(state.cfg.device_label || state.cfg.device_id).replace(/\W+/g, '-')}_exported_${stamp()}.${ext}`;
+// An export counts as saved only if the dates shown take in everything not yet saved
+const coversNew = (oldest) => { const r = range(); return r.to === Infinity && (oldest ?? 0) >= r.from; };
 const stamp = () => NAV.fmtAK(Date.now()).slice(0, 16).replace(/[: ]/g, (c) => (c === ' ' ? '_' : ''));
 
 async function exportGPX() {
   const tracks = [];
   for (const t of state.tracks) {
     const pts = (await DB.pointsOf(t.id)).sort((a, b) => a.ts - b.ts);
-    if (pts.length) tracks.push({ name: t.name, segments: trackSegments(pts) });
+    if (pts.length) tracks.push({ name: [t.name, t.imported ? '' : BACKUP.nameOf(state.devices.get(t.device_id), t.device_id)].filter(Boolean).join(', '), segments: trackSegments(pts) });
   }
   if (!state.waypoints.length && !tracks.length) { say('Nothing to export yet.'); return; }
-  download(`winter_${(state.cfg.device_label || 'tablet').replace(/\W+/g, '-')}_${stamp()}.gpx`, NAV.toGPX({ waypoints: state.waypoints, tracks }, 'WINTER waypoints and tracks'), 'application/gpx+xml');
-  saveSetting('exported', String(Date.now()));
+  const dates = state.tracks.filter((t) => t.n && !t.imported).map((t) => NAV.akDate(t.start_ts)).sort();
+  download(exportName('tracks', dates[0], dates[dates.length - 1], 'gpx'), NAV.toGPX({ waypoints: state.waypoints, tracks }, 'WINTER waypoints and tracks'), 'application/gpx+xml');
+  if (coversNew(state.oldest)) saveSetting('exported', String(Date.now()));
   showExportState();
   say(`Exported ${count(state.waypoints.length, 'waypoint')} and ${count(tracks.length, 'track')} to Downloads.`, false, 6000);
 }
@@ -678,10 +748,22 @@ async function importGPX(file) {
 // Data stay only on the device until exported, so say when that was, and
 // nag (the red button under the readout) once there is old unexported data
 async function showExportState() {
-  const last = Number(setting('exported', '0'));
-  let oldest = Infinity;
+  if (!state.cfg) return;
+  const full = Number(setting('backed_up', '0'));             // a backup holds everything; a GPX only waypoints and tracks
+  const last = Math.max(full, Number(setting('exported', '0'))), lastLog = Math.max(full, Number(setting('csv_exported', '0')));
+  let oldest = Infinity, oldestLog = Infinity;
+  for (const e of [...await DB.getLive('ops'), ...await DB.getLive('events')]) {
+    const at = e.modified || e.ts || e.start_ts;
+    if (e.device_id === state.cfg.device_id && at > lastLog) oldestLog = Math.min(oldestLog, at);
+  }
+  state.logDue = oldestLog < Infinity && Date.now() - oldestLog > EXPORT_NAG_MS;
   for (const w of state.waypoints) if (w.created > last) oldest = Math.min(oldest, w.created);
-  for (const t of state.tracks) if (!t.imported && t.last && t.last.ts > last) oldest = Math.min(oldest, Math.max(t.first.ts, last));
+  // The first track point recorded here since then, passing over deleted tracks
+  const live = new Set((await DB.getLive('tracks')).map((t) => t.id));
+  let p = await DB.firstPoint(state.cfg.device_id, last + 1);
+  while (p && !live.has(p.track_id)) p = await DB.firstPoint(p.device_id, (await DB.pointsOf(p.track_id)).reduce((m, x) => Math.max(m, x.ts), p.ts) + 1);
+  if (p) oldest = Math.min(oldest, p.ts);
+  state.oldest = oldest; state.oldestLog = oldestLog;
   state.exportDue = oldest < Infinity && Date.now() - oldest > EXPORT_NAG_MS;
   $('#s-last').textContent = last ? `Last exported ${NAV.fmtAK(last).slice(0, 16)} (Alaska).` : 'Not exported yet.';
   showReady();
@@ -735,11 +817,33 @@ async function saveNoaa() {
   showReady();
 }
 
+// ---------- time ----------
+async function showClock() {
+  if (location.protocol === 'file:') {
+    $('#o-clock').disabled = true;
+    $('#o-clock-info').textContent = 'Test copy, opened from a folder: time can be synced only on the website.';
+    return;
+  }
+  const own = (await BACKUP.devices()).get(state.cfg.device_id), c = own && own.clock[own.clock.length - 1];
+  const fast = c && Math.abs(c.off) > BACKUP.CLOCK_OK_MS;
+  $('#o-clock-info').textContent = !c ? 'Not synced yet. Connect to the internet and tap Sync time.'
+    : `Synced ${NAV.fmtAK(c.at).slice(0, 16)}: this clock is ${fast ? `${(Math.abs(c.off) / 1000).toFixed(1)} s ${c.off > 0 ? 'fast' : 'slow'}. Exports are corrected for it.` : 'right to within a second.'}`;
+  $('#o-clock-info').classList.toggle('nopos', !c);
+}
+async function syncTime() {
+  const b = $('#o-clock');
+  b.disabled = true; b.textContent = 'Syncing';
+  const off = await BACKUP.checkClock();
+  b.disabled = false; b.textContent = 'Sync time';
+  await showClock();
+  say(off === null ? 'Time NOT synced: the website could not be reached. The last sync is still used.' : 'Time synced.', off === null, 6000);
+}
+
 async function showReady() {
   let text;
   const local = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
   const chartSaved = 'caches' in window && !!(await caches.match('data/chart_data.js', { ignoreSearch: true }).catch(() => null));
-  if (location.protocol === 'file:') text = 'No. This page was opened from a file. Use the website.';
+  if (location.protocol === 'file:') text = 'Test copy, opened from a folder. Saving for no signal works only on the website, winter.oceanbight.com.';
   else if (local) text = 'Not on localhost (offline saving is switched off for testing). Use the website.';
   else if (!state.appSaved || !chartSaved) text = 'Not yet. The app and vector chart are still being saved. Stay on the internet for a minute, then reopen this panel.';
   else text = 'Yes. The app and the vector chart are saved on this device.';
@@ -753,10 +857,10 @@ async function showReady() {
   if (state.loadTimes) $('#o-version').textContent = `Chart opened in ${state.loadTimes[0]} s (reading) + ${state.loadTimes[1]} s (drawing).`;
   if (!savingNoaa) $('#o-noaa-info').textContent = noaa + ' About 20 KB per tile.';
   const bad = !local && (!state.appSaved || !chartSaved);
-  $('#map-state').textContent = bad ? 'Not saved for use with no signal' : 'Export waypoints and tracks';
-  $('#map-state').dataset.go = bad ? 'p-options' : 'p-wpts';
-  $('#map-state').classList.toggle('hidden', !bad && !state.exportDue);
-  $('#map-state').classList.toggle('bad', bad || state.exportDue);
+  $('#map-state').textContent = bad ? 'Not saved for use with no signal' : state.exportDue ? 'Export waypoints and tracks' : 'Back up the log';
+  $('#map-state').dataset.go = bad ? 'p-options' : state.exportDue ? 'p-wpts' : 'log';
+  $('#map-state').classList.toggle('hidden', !bad && !state.exportDue && !state.logDue);
+  $('#map-state').classList.toggle('bad', bad || state.exportDue || state.logDue);
   if (navigator.storage && navigator.storage.estimate) {
     const e = await navigator.storage.estimate();
     const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
@@ -818,12 +922,13 @@ function wire() {
     if (!f) { say('No current GPS position. Press and hold the map to mark a place instead.', true, 6000); return; }
     editWaypoint({ lat: f.lat, lon: f.lon });        // the position at the tap, not at Save
   };
+  $('#b-note').onclick = () => LOG.addNote();
   $('#b-track').onclick = () => (state.rec ? stopTrack() : startTrack());
   $('#b-wpts').onclick = () => { renderWaypoints(); renderTracks(); panel('p-wpts'); };
   $('#b-layers').onclick = () => { renderLayersPanel(); panel('p-layers'); };
   $('#b-options').onclick = () => { showReady(); panel('p-options'); };
   $('#b-help').onclick = () => panel('p-help');
-  $('#map-state').onclick = () => { const p = $('#map-state').dataset.go || 'p-options'; if (p === 'p-wpts') { renderWaypoints(); renderTracks(); } else showReady(); panel(p); };
+  $('#map-state').onclick = () => { const p = $('#map-state').dataset.go || 'p-options'; if (p === 'log') { setTab('log'); return; } if (p === 'p-wpts') { renderWaypoints(); renderTracks(); } else showReady(); panel(p); };
   for (const b of document.querySelectorAll('.panel .close')) b.onclick = () => panel(null);
   $('#e-save').onclick = saveWaypoint;
   $('#e-delete').onclick = deleteWaypoint;
@@ -831,19 +936,36 @@ function wire() {
   $('#g-stop').onclick = stopGoto;
   $('#g-rev').onclick = () => { const t = state.target; if (t && t.kind === 'line') runLine(t.name, t.pts.slice().reverse()); };
   $('#s-export').onclick = exportGPX;
+  $('#s-send').classList.toggle('hidden', !BACKUP.canSend() || GPS.LAPTOP);
+  $('#s-send').onclick = () => LOG.withName(() => BACKUP.send());
+  for (const s of document.querySelectorAll('.show-days')) s.onchange = () => setView(s.value).catch((err) => console.error(err));
+  setDates([]);
+  $('#s-backup').onclick = () => LOG.withName(BACKUP.download);
   $('#s-import').onclick = () => $('#s-file').click();
   $('#s-file').onchange = (e) => { importGPX(e.target.files[0]); e.target.value = ''; };
   $('#o-save-noaa').onclick = saveNoaa;
+  $('#o-clock').onclick = syncTime;
   for (const b of document.querySelectorAll('#o-units button')) b.onclick = () => setUnit(b.dataset.u);
   for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => setTab(b.dataset.tab);
   new ResizeObserver(() => document.documentElement.style.setProperty('--readout', `${$('#readout').offsetHeight}px`)).observe($('#readout'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     keepAwake();
-    if (GPS.source() === 'device') GPS.startDevice();       // Android can drop the watch while the screen is off
+    if (GPS.watching()) GPS.startDevice();       // Android can drop the watch while the screen is off
     checkStale();
   });
   document.addEventListener('pointerdown', keepAwake, { once: true });
+}
+
+// Two windows on the same data would record the track twice and overwrite each other's
+// edits: the second one waits, and carries on if the first is closed.
+function onlyWindow() {
+  if (!navigator.locks) return Promise.resolve();
+  return new Promise((resolve) => {
+    const t = setTimeout(() => $('#m-other').classList.remove('hidden'), 1500);
+    const go = () => { clearTimeout(t); $('#m-other').classList.add('hidden'); resolve(); };
+    navigator.locks.request('winter-app', () => { go(); return new Promise(() => {}); }).catch(go);
+  });
 }
 
 async function init() {
@@ -863,10 +985,16 @@ async function init() {
   setInterval(showExportState, 600000);
   startGPSIfAllowed();
   keepAwake();
+  await onlyWindow();
   try {
     await DB.open();
     state.cfg = await DB.config();
+    BACKUP.onChange(() => { showClock().catch((err) => console.error(err)); });
+    await BACKUP.init(state.cfg);
     await refreshWaypoints();
+    let puck = null;
+    try { puck = JSON.parse(setting('puck', 'null')); } catch (_) { /* none */ }
+    await GPS.reopen(puck).catch((err) => console.error(err));
     await resumeTrack();
     await refreshTracks();
     showExportState();
@@ -885,12 +1013,13 @@ async function init() {
 let readyResolve;
 const APP = {
   ready: new Promise((r) => { readyResolve = r; }),
-  state, say, fixNow, setting, saveSetting, download, stamp, startTrack, stopTrack, trackSegments,
+  state, range, inView, setView, showNow, setDates, exportName, coversNew, onView: (fn) => state.viewListeners.push(fn),
+  say, fixNow, setting, saveSetting, download, stamp, startTrack, stopTrack, trackSegments,
   onFix: (fn) => state.fixListeners.push(fn),
   onGpsStatus: (fn) => state.statusListeners.push(fn),
   onListsChanged: (fn) => state.chartListeners.push(fn),
   onTrack: (fn) => state.trackListeners.push(fn),
-  isRecording: () => !!state.rec,
+  isRecording: () => !!state.rec, showExportState,
   stationNames: () => [...state.plan.map((w) => w.name), ...state.waypoints.map((w) => w.name)],
   transectNames: () => (state.chart ? state.chart.transects : []),
   nearestStation(lat, lon, maxM = 1000) {

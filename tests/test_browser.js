@@ -35,7 +35,7 @@ function serve() {
   return new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv)));
 }
 
-async function launch(port, profile) {
+async function launch(port, profile, laptop = false) {
   const origin = `http://${HOST}:${port}`;
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1280,800',
     '--no-first-run', `--host-resolver-rules=MAP ${HOST} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=${origin}`, 'about:blank']);
@@ -68,6 +68,7 @@ async function launch(port, profile) {
   };
   const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, name), Buffer.from(r.data, 'base64')); };
   await send('Runtime.enable'); await send('Page.enable');
+  if (!laptop) await send('Network.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' });     // the Samsung tablet
   await send('Browser.grantPermissions', { origin, permissions: ['geolocation'] });
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const gps = (lat, lon, accuracy = 8) => send('Emulation.setGeolocationOverride', { latitude: lat, longitude: lon, accuracy });
@@ -104,6 +105,8 @@ if (require.main === module) (async () => {
     ok('map follows the boat', await b.evaluate('APP.state.follow === true'));
 
     // mark a waypoint at the boat
+    await b.gps(60.12001, -152.60);          // the simulated GPS speaks only when it moves; on a busy computer the last fix may be stale
+    await b.waitFor('Date.now() - APP.state.fix.ts < 3000');
     await b.evaluate(click('#b-mark'));
     ok('waypoint editor opens', await b.waitFor("!document.querySelector('#p-edit').classList.contains('hidden')"));
     await b.evaluate("document.querySelector('#e-name').value = 'CTD-A'; true");
@@ -199,6 +202,7 @@ if (require.main === module) (async () => {
     await sleep(1500);
     await b.evaluate("document.querySelector('#l-start .op-CTD').click(); true");
     ok('CTD started with nearest station filled in', await b.waitFor("LOG._st.ops.some(o => o.label === 'CTD 1' && o.station === 'E06')"), await b.evaluate('LOG._st.ops'));
+    await b.waitFor("[...document.querySelectorAll('.opcard button')].some(b => b.textContent === 'At bottom')");
     await b.evaluate("[...document.querySelectorAll('.opcard button')].find(b => b.textContent === 'At bottom').click(); true");
     ok('milestone logged', await b.waitFor("LOG._st.events.some(e => e.label === 'At bottom' && e.op_label === 'CTD 1')"));
     await b.evaluate("(() => { const i = document.querySelectorAll('.opcard input')[1]; i.value = '45'; i.dispatchEvent(new Event('input')); return true; })()");
@@ -218,10 +222,10 @@ if (require.main === module) (async () => {
     const lines = csv.trim().split('\r\n');
     const head = lines[0].split(',');
     const row = (pred) => lines.slice(1).map((l) => l.split(',')).find(pred);
-    ok('CSV has OP, MILESTONE, TAG and TRACK rows', ['OP', 'MILESTONE', 'TAG', 'TRACK'].every((k) => lines.some((l) => l.startsWith(k + ','))), lines.map((l) => l.split(',')[0]));
-    const ctd = row((r) => r[0] === 'OP' && r[3] === 'CTD 1');
-    ok('CTD row has station, cast depth, position, charted depth', ctd && ctd[4] === 'E06' && ctd[head.indexOf('cast_depth_m')] === '45' && ctd[head.indexOf('lat')].startsWith('60.11') && ctd[head.indexOf('charted_depth_m_mllw')] !== '', ctd);
-    ok('CSV is in time order', (() => { const ts = lines.slice(1).map((l) => l.split(',')[6]); return ts.every((t, i) => !i || ts[i - 1] <= t); })());
+    ok('CSV has OP, MILESTONE, TAG and TRACK rows', ['OP', 'MILESTONE', 'TAG', 'TRACK'].every((k) => lines.some((l) => l.split(',')[1] === k)), lines.map((l) => l.split(',')[1]));
+    const ctd = row((r) => r[1] === 'OP' && r[4] === 'CTD 1');
+    ok('CTD row has station, cast depth, position, charted depth', ctd && ctd[5] === 'E06' && ctd[head.indexOf('cast_depth_m')] === '45' && ctd[head.indexOf('lat')].startsWith('60.11') && ctd[head.indexOf('charted_depth_m_mllw')] !== '', ctd);
+    ok('CSV is in time order', (() => { const ts = lines.slice(1).map((l) => l.split(',')[head.indexOf('ts_utc')]); return ts.every((t, i) => !i || ts[i - 1] <= t); })());
     console.log('     CSV header:', lines[0]);
     await b.evaluate(click('#tabs button[data-tab=nav]'));
     await sleep(500);

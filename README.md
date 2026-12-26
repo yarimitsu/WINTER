@@ -18,7 +18,7 @@ chartplotter and radar.
 Address: https://winter.oceanbight.com
 
 
-## Set up the captain's tablet (once, on wifi or Starlink)
+## Set up the navigation tablet (once, on wifi or Starlink)
 
 1. Open https://winter.oceanbight.com in **Chrome**.
 2. Chrome menu, *Add to Home screen*, *Install*. Close Chrome and open **WINTER** from the home screen.
@@ -34,6 +34,8 @@ app. Keep the screen on while recording a track: the tablet records nothing with
 
 ## Using it (the tablet)
 
+- **Note** logs the time and position, then takes what you type. The **Log** tab works on the tablet too (quick tags, casts,
+  trawls); everything the captain records, waypoints included, is in the merged CSV.
 - **Mark** (waypoint at the boat), **press and hold** (waypoint anywhere), **Track** (record).
 - **Tap a transect line**: *Run line* shows how far left or right of the line the boat is, the bearing to steer for
   the next turn of the line, and the distance left. *Reverse* runs it the other way. Before reaching the line it
@@ -56,10 +58,18 @@ Everything (waypoints, tracks, log entries) is stored in the browser's database 
   and starts a new one, so each day gets its own track.
 - The app asks Chrome to mark its storage **persistent**, so Android does not clear it when space is low.
   *Options, Storage* says whether that was granted.
-- **What does delete it:** uninstalling the app, or clearing Chrome's site data. So **export at the end of each day**:
-  *Waypoints, Export GPX* on the tablet (all waypoints and tracks), and *Export CSV* and *Backup (JSON)* on the
-  laptop. Copy the files off the device. A red **Export waypoints and tracks** button appears on the map when there
-  is data more than 8 hours old that has not been exported.
+- What you type in a note is saved as you type, before you tap Save.
+- **What does lose it:** a dead disk or lost device, uninstalling the app, or clearing Chrome's site data. So keep a
+  copy somewhere else:
+  - **Laptops:** *Log, Choose shared folder*: a OneDrive folder. One file per date per laptop, rewritten within 20 seconds of a new entry and 5 minutes of
+    new track points. After Chrome restarts it may be paused until you tap *Resume automatic backup*.
+  - **Tablet:** *Waypoints, Back up everything* at the end of each day, and copy the file off. Use the folder button
+    in the Log tab if the tablet shows it.
+- A red button appears on the map when there is data more than 8 hours old with no backup or export.
+- **Use the website, not `index.html` from the folder.** A page opened from the folder keeps its data separately, and
+  Chrome may not keep it. The Log tab says so in red.
+- Deleting an entry, waypoint or track hides it; it stays in the database and in backups, marked `deleted`.
+- The app runs in one window at a time per device: a second window waits.
 
 ## The laptop (Log tab)
 
@@ -74,24 +84,82 @@ at the same address (install it from the address bar for a separate window). Nam
   opens for notes. *Edit tags* changes the list.
 - Tap any row in the log to edit the station, notes or position (typed as `60 07.25` and `152 36.20 W`, or
   decimal degrees).
-- **Export CSV**: every operation, entry and track point, in time order, with UTC and Alaska times, positions,
-  `pos_source`, the transect running at the time, and charted depth at the position.
+- **Export CSV**: every operation, entry, waypoint and track point of the dates chosen under *Show*, in time order, with the
+  Alaska date first, UTC and Alaska times, positions, `pos_source`, the transect running at the time, and charted depth at
+  the position.
+
+## Several surveys: everything is kept by date
+
+Every entry, waypoint and track point belongs to one **Alaska date**. Surveys stay apart by their dates; nothing has to be
+cleared between them.
+
+- **Show** (Log tab, and *Waypoints, Tracks*) chooses the dates on the map, in the log and in the exports: the last 14 days,
+  all dates, or one date. It goes back to the last 14 days when the app restarts or something new is recorded. Waypoints
+  always stay on the map.
+- **Days** (Log tab) lists every date with its entries, track points, and whether it is in the shared folder. *CSV* saves that
+  date alone; on the tablet *Send* sends it again.
+- **Files are named by date**, e.g. `2027-02-10_winter_Tablet_1a2b3c4d.json` in the shared folder (one per device per
+  date, holding only that date) and `2027-02-10_winter_log_Tablet_exported_2027-02-10_1830.csv`. A finished date's file is written again only if
+  something of that date is changed later.
+- **A track left recording over midnight** goes on in a new track for the new date. An operation belongs to the date it started.
+- Numbers (CTD 1, CTD 2...) go on from one survey to the next, so no two casts on a device share a number.
 
 ### GPS on the laptop
 
-Windows has no GPS of its own, so the log needs one of these:
+A laptop has a USB GPS puck or no GPS at all. Both work.
 
-1. **Serial/USB GPS**: *Connect serial GPS*, choose the COM port and baud rate (4800 is usual for NMEA). A COM port
-   can be opened by **one program at a time**: if the EK80 is using the ship's GPS port, the app cannot open it too.
-   Options: a second USB GPS puck for the laptop; a GPS that outputs on two ports; or a serial splitter (for
-   example com0com with hub4com, or a commercial "virtual serial port splitter") that shares one GPS between the EK80
-   and the browser.
-2. **No GPS on the laptop**: entries are still timed. Export the tablet's GPX at the end of the day, then on the
-   laptop *Add positions from a track (GPX)*: at export, entries with no position get one from the tablet's track by
-   time (`pos_source = imported-track-interp`). This needs the two clocks to agree: check the laptop clock against
-   GPS time before the cruise. Times are always written as UTC and Alaska time, whatever the laptop's time zone.
+- **With a puck:** *Connect GPS puck*, choose its COM port (a Prolific puck shows as "Prolific USB-to-Serial") and baud
+  rate (4800 is usual). After a restart it reconnects by itself if Chrome still allows the port; if not, connect it
+  again. A COM port can be opened by **one program at a time**: if the EK80 is using the puck, the app cannot.
+  Try each puck on its own laptop before the cruise: Windows 11 refuses some older Prolific chips.
+- **Without one:** entries are timed, and get positions from another device's GPS when the backups are merged. The
+  laptop's own Windows location (a guess from wifi or the internet address) is never recorded.
 
-**Merging two loggers:** *Backup (JSON)* on one, *Merge backup* on the other, then Export CSV.
+A timed GPX from another program can be used too: *Add positions from a track (GPX)*.
+
+## Several devices, merged later
+
+Every device (the tablet and each laptop) works alone: its own entries, its own track, its own backups.
+
+**None of this needs the internet.** Logging, tracks, backups, merging and the CSV all work with no signal, once each
+device has opened the website online before the cruise.
+
+1. **Before the cruise, online**, on each device: open the website, wait for *Options* to say it is saved, give the
+   device its own name in the Log tab, set up the backup folder (laptops), and stop it from sleeping (a sleeping
+   laptop records no track). Being online also checks the device's clock.
+2. **During the day:** tap *Track* on each device that has a GPS. Log on any of them.
+3. **End of the day, each device puts its data in the shared folder:**
+   - *Laptops* do it by themselves (Log tab, *Choose shared folder*, once): a small file per day, updated within 20 seconds
+     of an entry and 5 minutes of new track points. With no internet it waits in the folder on the laptop, and OneDrive
+     uploads it later.
+   - *Tablet*: *Waypoints, Send to shared folder*, then pick OneDrive and the folder. It sends a file for every date
+     not sent yet, so a day with no internet goes with the next. It needs internet.
+4. **To merge:** when OneDrive has caught up, *Merge from shared folder* on a laptop. It takes the other devices' files that
+   are new since last time. Then *Export CSV*.
+
+Setting up the folder: make one OneDrive folder, share it with each account used, and have it sync on both laptops. In
+File Explorer right-click it and choose *Always keep on this device*. Google Drive for desktop works the same way.
+
+With no internet at all, *Back up now* and *Merge backups* do the same with files carried by hand.
+
+Merging adds what is missing and keeps the latest edit of each entry, so it can be repeated daily, in any direction. If
+the *same* entry was changed on two devices between merges, the later change wins.
+
+**Best: merge on both laptops, every evening.** Each then holds everything. The exports are the same from any of them.
+
+- Each track stays with its device: every GPS's full track is in the CSV as `TRACK` rows, never averaged or
+  mixed, with `logger`, `gps_feed` and `device_id` on every row, and `op_id` ties milestones to
+  their operation (both laptops can have a "CTD 1").
+- **Positions:** an entry with no GPS of its own gets one from its own device's track, else from the merged track of the
+  device with the most track points, else from an imported GPX. `pos_source` and `gps_feed` say which. This assumes all devices are
+  on the same boat.
+- ***Positions by GPS (CSV)*** lists for every entry what each device's GPS said at that moment, and how many meters it was
+  from the entry's position.
+- **Clocks:** *Options, Sync time* compares the device's clock with internet time, to a few tenths of a second. Do it on every
+  device at the start of the day if there is internet. It also runs by itself every half hour while online, and all the time
+  against a GPS puck. With no internet and no puck the last check is used. The *Devices* table shows the result. `ts_utc` is always the time as recorded; `clock_error_s`
+  is how far off that clock was, and `ts_utc_corrected` is the time used for matching and sorting (corrected when the
+  error is over 1 second). A clock marked *not checked* is not corrected.
 
 ## Updating the data or the app
 
@@ -115,7 +183,9 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `index.html`, `style.css` | Page and styles |
 | `js/nav.js` | Pure functions: distance, bearing, line following, formats, GPX, NMEA, interpolation, CSV |
 | `js/db.js` | IndexedDB storage |
-| `js/gps.js` | Tablet GPS and serial NMEA (Web Serial) |
+| `js/gps.js` | Tablet GPS and USB GPS puck (Web Serial) |
+| `WINTER-icon.png` | The icon drawing; `icon-*.png` are made from it |
+| `js/backup.js` | Devices, clock checks, backup files and folder, merging |
 | `js/chart.js` | Chart and project layers from `chart_data.js` (same styles as the chart viewer) |
 | `js/bathy.js` | 50 m bathymetry base map and its depth readout |
 | `js/app.js` | Navigate tab: map, GPS, waypoints, tracks, go-to, layers, offline |
@@ -128,7 +198,7 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `tools/build_modis.py` | Downloads and builds `data/modis_land.jpg` |
 | `data/plan.gpx` | eDNA sites (generated) |
 | `tools/release.js` | Prepare a release (see above) |
-| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (41 checks in headless Chrome); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
+| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (42 checks in headless Chrome); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
 | `vendor/` | Leaflet 1.9.4 and fonts, so the app needs nothing from other sites |
 
 Opening `index.html` straight from the folder also works for a look (not offline saving); its bathymetry and eDNA sites

@@ -151,6 +151,14 @@ const NAV = (() => {
     return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
   }
   const fmtAKTime = (ts) => fmtAK(ts).slice(11);
+  // Alaska calendar dates, 'YYYY-MM-DD'
+  const akDate = (ts) => fmtAK(ts).slice(0, 10);
+  const addDays = (date, n) => new Date(Date.parse(`${date}T00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  // When a date starts in Alaska: 08:00 UTC in summer, 09:00 in winter (clocks change at 2 am, not midnight)
+  function akDayStart(date) {
+    const t = Date.parse(`${date}T08:00Z`);
+    return fmtAK(t).slice(0, 10) === date ? t : t + 3600000;
+  }
   const fmtUTC = (ts) => (ts === null || ts === undefined) ? '' : new Date(ts).toISOString().replace('T', ' ').slice(0, 19);
   function fmtDuration(ms) {
     if (!Number.isFinite(ms) || ms < 0) return '-';
@@ -302,7 +310,7 @@ const NAV = (() => {
   return {
     RAD, M_PER_NM, FT_PER_M, KN_PER_MS, TZ,
     distanceM, bearing, lineNav, endName, fmtDistance, fmtBearing, fmtSpeed, fmtLat, fmtLon, fmtLatLon, parseCoord,
-    fromMeters, fmtDepthValue, fmtDepthRange, fmtAK, fmtAKTime, fmtUTC, fmtDuration, interpAt,
+    fromMeters, fmtDepthValue, fmtDepthRange, fmtAK, fmtAKTime, akDate, addDays, akDayStart, fmtUTC, fmtDuration, interpAt,
     esc, toGPX, fromGPX, checksumOk, nmeaToDecimal, parseNMEA, toCSV,
   };
 })();

@@ -7,8 +7,8 @@
 <title>WINTER</title>
 <meta name="description" content="Beluga WINTER survey: chart, position, waypoints and tracks for the vessel, and a timestamped science log. Works with no signal once saved.">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icon-192.png?v=2">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -39,6 +39,7 @@
 
 <div id="buttons">
   <button id="b-mark">Mark</button>
+  <button id="b-note">Note</button>
   <button id="b-track" aria-pressed="false">Track</button>
   <button id="b-wpts">Waypoints</button>
   <button id="b-layers">Layers</button>
@@ -53,12 +54,15 @@
   <p class="hint">Nearest first. <b>Mark</b> saves the boat's position. <b>Press and hold</b> the map to save any other
     place. Tap a transect line or station on the map to go to it or run the line.</p>
   <h3>Tracks</h3>
+  <label class="show">Show <select class="show-days"></select></label>
   <div id="trk-list"></div>
+  <p class="hint" id="trk-hidden"></p>
   <h3>Files</h3>
-  <div class="row"><button id="s-export">Export GPX</button><button id="s-import">Import GPX</button></div>
-  <p class="hint"><b id="s-last"></b> Export saves all waypoints and tracks to one GPX file in Downloads. Each point is
+  <div class="row"><button id="s-send" class="primary hidden">Send to shared folder</button><button id="s-backup" class="primary">Back up everything</button><button id="s-export">Export GPX</button><button id="s-import">Import GPX</button></div>
+  <p class="hint"><b id="s-last"></b> <b>Back up everything</b> saves one file with the waypoints, tracks and log, which can be merged on another device (Log
+    tab). Export GPX saves the waypoints and tracks for other programs. Both go to Downloads. Each point is
     saved on the tablet the moment it is recorded, so a crash loses nothing, but uninstalling the app or clearing Chrome's
-    data would. Export at the end of each day and copy the file off the tablet. Import adds waypoints, tracks and routes
+    data would. Back up at the end of each day and copy the file off the tablet. Import adds waypoints, tracks and routes
     from a GPX file.</p>
   <input id="s-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" hidden>
 </div>
@@ -87,6 +91,12 @@
   <button id="o-save-noaa" class="primary">Save NOAA chart for the survey area</button>
   <div id="o-progress" class="progress hidden"><div></div></div>
   <p class="hint" id="o-noaa-info"></p>
+  <h3>Time</h3>
+  <button id="o-clock">Sync time</button>
+  <p id="o-clock-info"></p>
+  <p class="hint">Compares this device's clock with internet time, so that entries from all devices line up when merged. It also
+    runs by itself every half hour while there is internet, and a GPS puck does the same with no internet. The device's own
+    clock is not changed: the exports give the time as recorded and the corrected time.</p>
   <h3>Storage</h3>
   <p id="o-storage" class="hint"></p>
   <p class="hint" id="o-version"></p>
@@ -99,6 +109,8 @@
   <h3>Buttons</h3>
   <dl>
     <dt>Mark</dt><dd>Saves the boat's position as a waypoint. Add a name, then Save.</dd>
+    <dt>Note</dt><dd>Logs the time and position at the tap, then opens a box to type in. The <b>Log</b> tab has more: quick tags
+      (Beluga, Ice, Weather), casts and trawls, and the list of entries.</dd>
     <dt>Track</dt><dd>Light blue and marked <b>Recording</b>: the boat's track is being recorded, a point every 5 seconds when moving. Tap again to stop.
       Every point is saved at once. If the app crashes or is closed, recording carries on when it is reopened; after more
       than 6 hours it starts a new track for the new day. Keep the app on screen: the tablet records nothing while
@@ -162,10 +174,13 @@
     <div><span class="lab">Logger</span><b id="l-device">-</b> <button id="l-rename" class="link">rename</button></div>
   </div>
 
+  <p id="l-local" class="hidden nopos"><b>Do not log here.</b> This page was opened from a folder. Its data are separate from the
+    website's and may not be kept. Use winter.oceanbight.com (it works with no signal once opened).</p>
+
   <div class="lp-sec">
     <div class="lp-row">
-      <button id="l-gps">Connect serial GPS</button>
       <select id="l-baud" title="Baud rate of the NMEA feed"><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>115200</option></select>
+      <button id="l-gps">Connect GPS puck</button>
       <button id="l-track" aria-pressed="false">Track</button>
     </div>
     <div id="l-gpsline" class="hint">Position: none. Entries are still timed; see "Positions" below.</div>
@@ -185,26 +200,40 @@
 
   <div class="lp-sec">
     <div class="lab">Log <span class="muted">(newest first; tap a row to edit)</span></div>
+    <label class="show">Show <select class="show-days"></select></label>
     <div id="l-table-wrap"><table id="l-table"><thead><tr><th>Time (AK)</th><th>Entry</th><th>Station</th><th>Position</th><th>Notes</th></tr></thead><tbody></tbody></table></div>
   </div>
 
   <div class="lp-sec">
+    <div class="lab">Days <span class="muted">(everything is kept by Alaska date)</span></div>
+    <div class="tablewrap" id="l-days-wrap"><table id="l-days"><thead><tr><th>Date</th><th>Entries</th><th>Track points</th><th>Shared folder</th><th></th></tr></thead><tbody></tbody></table></div>
     <div class="lab">Files</div>
     <div class="lp-row">
       <button id="l-csv" class="primary">Export CSV</button>
-      <button id="l-json">Backup (JSON)</button>
-      <button id="l-json-in">Merge backup</button>
+      <button id="l-feedcsv">Positions by GPS (CSV)</button>
+      <button id="l-json">Back up now</button>
+      <button id="l-json-in">Merge backups</button>
     </div>
-    <p class="hint">The CSV holds every entry, operation and track point so far, in time order; the newest file replaces
-      older ones. Entries exist only in this browser until exported.</p>
+    <div class="lab">Shared folder <span class="muted">(OneDrive, on every device)</span></div>
+    <div class="lp-row"><button id="l-folder">Choose shared folder</button><button id="l-merge-folder" class="hidden">Merge from shared folder</button><button id="l-send" class="primary hidden">Send to shared folder</button></div>
+    <p class="hint" id="l-backup-info"></p>
+    <p class="hint"><b>Export CSV</b> saves the dates chosen under <i>Show</i>: every entry, operation, waypoint and track point, in
+      time order, with the date in the first column and in the file's name. <b>CSV</b> beside a date saves that date alone. The shared folder gets one
+      file per device per date. <b>Positions by GPS</b> lists, for every entry, what each device's GPS said at
+      that moment and how far apart they were. A backup is the complete copy, for safety and for merging: back up each device, then <b>Merge backups</b>
+      on one of them and pick all the files. Merging adds what is new and keeps the latest edit of each entry, so it can be
+      repeated at any time. None of this needs the internet, except for a shared folder to reach the other devices.</p>
+    <div class="lab">Devices</div>
+    <div class="tablewrap"><table id="l-devices"><thead><tr><th>Device</th><th>Entries</th><th>Track points</th><th>Last</th><th>Clock</th></tr></thead><tbody></tbody></table></div>
     <div class="lab">Positions</div>
     <div class="lp-row"><button id="l-ref-in">Add positions from a track (GPX)</button><button id="l-ref-clear" class="link">forget</button></div>
     <p class="hint" id="l-ref-info"></p>
-    <p class="hint">Entries made with no GPS are given a position at export by time, from this device's own track or from
-      a track imported here (for example the tablet's GPX export). The <i>pos_source</i> column says which.</p>
+    <p class="hint">Entries made with no GPS are given a position at export by time: from this device's own track, else from
+      another merged device's track, else from a GPX imported here. The <i>pos_source</i> column says which.</p>
     <div class="lp-row"><button id="l-clear" class="danger">Clear all log data</button></div>
+    <p class="hint">There is no need to clear anything between surveys: each date stays separate.</p>
   </div>
-  <input id="l-json-file" type="file" accept="application/json,.json" hidden>
+  <input id="l-json-file" type="file" accept="application/json,.json,text/plain,.txt" multiple hidden>
   <input id="l-ref-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" hidden>
 </aside>
 
@@ -226,6 +255,11 @@
       <button id="me-delete" class="danger">Delete</button>
     </div>
   </div>
+</div>
+
+<div id="m-other" class="modal hidden">
+  <div class="modal-box"><h2>WINTER is already open</h2>
+    <p>It is open in another window or tab on this device. Use that one, or close it and this one will carry on.</p></div>
 </div>
 
 <div id="m-device" class="modal hidden">
@@ -252,7 +286,7 @@
     <p class="hint">Deletes every log entry, operation and imported position track from this browser. Waypoints, tracks,
       tags and the logger name are kept. This cannot be undone.</p>
     <p id="mc-counts"></p>
-    <button id="mc-export" class="primary">Export CSV first</button>
+    <button id="mc-export" class="primary">Back up everything first</button>
     <p class="hint" id="mc-result"></p>
     <label>Type CLEAR to confirm <input id="mc-input" type="text" autocomplete="off"></label>
     <div class="row"><button id="mc-cancel">Cancel</button><button id="mc-confirm" class="danger" disabled>Delete</button></div>
@@ -266,6 +300,7 @@
 <script src="js/nav.js"></script>
 <script src="js/db.js"></script>
 <script src="js/gps.js"></script>
+<script src="js/backup.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/bathy.js"></script>
 <script src="js/app.js"></script>

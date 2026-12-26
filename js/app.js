@@ -53,7 +53,7 @@ const boatIcon = svgIcon('boat', 44, 44, [22, 22], '-22 -22 44 44', '<path d="M0
 const dotIcon = svgIcon('boat', 30, 30, [15, 15], '-15 -15 30 30', '<path d="M0-10A10 10 0 1 1-.01-10Z" fill="#d4145a" stroke="#fff" stroke-width="3"/>');
 const wptIcon = svgIcon('', 28, 36, [14, 35], '0 0 28 36',
   '<path d="M14 35C6 23 2 18 2 13a12 12 0 0 1 24 0c0 5-4 10-12 22Z" fill="#ffd23f" stroke="#0b2a3a" stroke-width="2.5"/><circle cx="14" cy="13" r="4" fill="#0b2a3a"/>');
-const planIcon = svgIcon('', 22, 22, [11, 11], '0 0 22 22', '<path d="M11 1 L21 11 L11 21 L1 11 Z" fill="#00a6a6" stroke="#003c3c" stroke-width="2"/>');
+const planIcon = svgIcon('', 22, 22, [11, 11], '0 0 22 22', '<circle cx="11" cy="11" r="8" fill="#8b0000" stroke="#fff" stroke-width="2"/>');
 const crossIcon = svgIcon('', 40, 40, [20, 20], '-20 -20 40 40',
   '<path d="M-18 0H-5M5 0H18M0-18V-5M0 5V18" stroke="#fff" stroke-width="6"/><path d="M-17 0H-6M6 0H17M0-17V-6M0 6V17" stroke="#0d2c40" stroke-width="3"/>');
 
@@ -67,6 +67,7 @@ const NoaaLayer = L.TileLayer.extend({ getTileUrl: (c) => noaaTileUrl(c.z, c.x, 
 
 const BASES = {
   vector: { label: 'Vector chart (stored on this device)', layer: null },
+  bathy: { label: 'Bathymetry, 50 m grid (stored on this device)', layer: null },
   noaa: { label: 'NOAA chart (soundings in feet)', layer: null },
   imagery: { label: 'Satellite imagery (internet only)', layer: null },
 };
@@ -82,6 +83,8 @@ function initMap() {
   L.control.zoom({ position: 'topleft' }).addTo(m);
   L.control.scale({ position: 'bottomright', metric: true, imperial: false }).addTo(m);
   BASES.vector.layer = L.layerGroup();
+  BASES.bathy.layer = BATHY.layer({ onReady: showDepth, onError: (err) => { console.error(err); say(location.protocol === 'file:' ? 'The bathymetry could not be read from this folder. Run: node tools/release.js'
+    : navigator.onLine ? 'The bathymetry could not be loaded. Choose it again in Layers to retry.' : 'The bathymetry is not saved on this device yet. Connect to the internet and choose it again.', true, 8000); } });
   BASES.noaa.layer = new NoaaLayer('', { minZoom: 6, maxZoom: 17, maxNativeZoom: 14, crossOrigin: 'anonymous', keepBuffer: 3 });
   BASES.imagery.layer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 17 });
   let v;
@@ -128,13 +131,15 @@ function setBase(key, save = true) {
   if (!BASES[key]) key = 'vector';
   for (const b of Object.values(BASES)) if (state.map.hasLayer(b.layer)) state.map.removeLayer(b.layer);
   BASES[key].layer.addTo(state.map);
-  // The vector depth areas and land are opaque: hide them over a picture base map
+  // The vector depth areas and land are opaque: hide them over a picture base map.
+  // The bathymetry has no land of its own, so it keeps the chart's.
   for (const k of ['depth', 'land']) {
     const it = state.items.find((i) => i.key === k);
-    if (it && save) setLayer(it, key === 'vector', true);
+    if (it && save) setLayer(it, key === 'vector' || (key === 'bathy' && k === 'land'), true);
   }
   if (save) saveSetting('base', key);
   renderLayersPanel();
+  showDepth();
 }
 
 function renderLayersPanel() {
@@ -162,6 +167,9 @@ function renderLayersPanel() {
     }
   }
   $('#layer-list').replaceChildren(...out);
+  $('#depth-key-title').textContent = base === 'bathy' ? 'Bathymetry depth (m)' : 'Shallowest charted depth (m, MLLW)';
+  $('#depth-key').innerHTML = base === 'bathy' ? BATHY.key()
+    : CHARTLAYERS.DEPTH_BINS.map((b) => `<div><i style="background:${b.col}"></i>${b.lab}</div>`).join('');
 }
 
 function addAndRestore(item) {
@@ -176,6 +184,20 @@ function loadScript(src) {
     s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(`${src} could not be loaded`));
     document.head.append(s);
   });
+}
+
+// A data file as an ArrayBuffer. Chrome does not let a page opened from a folder (file://)
+// read other files, so there they come from data/local_files.js, a script made by tools/release.js.
+let localFiles = null;
+async function readData(name) {
+  if (location.protocol === 'file:') {
+    localFiles = localFiles || loadScript('data/local_files.js').catch((err) => { localFiles = null; throw err; });
+    await localFiles;
+    return Uint8Array.from(atob(window.LOCAL_FILES[name]), (c) => c.charCodeAt(0)).buffer;
+  }
+  const r = await fetch(name);
+  if (!r.ok) throw new Error(`${name}: ${r.status}`);
+  return r.arrayBuffer();
 }
 
 async function loadChart() {
@@ -211,9 +233,8 @@ async function loadChart() {
 // Planned stations and lines: data/plan.gpx, published with the app
 async function loadPlan() {
   try {
-    const r = await fetch('data/plan.gpx');
-    if (!r.ok) return;
-    const doc = new DOMParser().parseFromString(await r.text(), 'application/xml');
+    const gpx = new TextDecoder().decode(await readData('data/plan.gpx'));
+    const doc = new DOMParser().parseFromString(gpx, 'application/xml');
     const { waypoints, lines } = NAV.fromGPX(doc);
     state.plan = waypoints;
     for (const w of waypoints) {
@@ -257,7 +278,6 @@ function linePopup(name, pts) {
 function setFollow(on) {
   state.follow = on;
   if (on && !GPS.watching()) startGPS();
-  $('#b-follow').setAttribute('aria-pressed', on);
   if (on && state.fix) state.map.setView([state.fix.lat, state.fix.lon], Math.max(state.map.getZoom(), 12));
 }
 
@@ -323,16 +343,21 @@ function checkStale() {
   else $('#alert').classList.add('hidden');
 }
 
-// ---------- charted depth readout ----------
+// ---------- depth readout ----------
+// From the bathymetry grid while that is the base map (and has a depth there), otherwise the chart
 function showDepth() {
-  let place = fixNow() || state.fix, label = 'Charted depth at boat';
-  if (state.mouse) { const { lat, lng } = state.map.containerPointToLatLng(state.mouse); place = { lat, lon: lng }; label = 'Charted depth at cursor'; }
-  else if (state.touched) { place = state.touched; label = 'Charted depth where touched'; }
-  $('#r-where').textContent = label;
+  let place = fixNow() || state.fix, where = 'at boat';
+  if (state.mouse) { const { lat, lng } = state.map.containerPointToLatLng(state.mouse); place = { lat, lon: lng }; where = 'at cursor'; }
+  else if (state.touched) { place = state.touched; where = 'where touched'; }
+  const grid = place && state.map.hasLayer(BASES.bathy.layer) ? BATHY.depthAt(place.lat, place.lon) : null;
+  $('#r-where').textContent = `${grid === null ? 'Charted' : 'Grid'} depth ${where}`;
   $('#r-depth-cell').classList.toggle('of-boat', !state.mouse && !state.touched);
+  if (grid !== null) { $('#r-depth').textContent = `${NAV.fmtDepthValue(grid, state.unit)} ${state.unit}`; return; }
   if (!place || !state.chart) { $('#r-depth').textContent = '-'; return; }
-  const d = state.chart.depthAt(place.lat, place.lon);
-  $('#r-depth').textContent = d ? NAV.fmtDepthRange(d.DRVAL1, d.DRVAL2, state.unit) : 'no chart data';
+  const b = state.chart.bottomAt(place.lat, place.lon);
+  if (!b) { $('#r-depth').textContent = 'no chart data'; return; }
+  $('#r-depth').textContent = b.depth !== null ? `${NAV.fmtDepthValue(b.depth, state.unit)} ${state.unit}`
+    : NAV.fmtDepthRange(b.area.DRVAL1, b.area.DRVAL2, state.unit);
 }
 let touchTimer = null;
 function touchAt(ll) {
@@ -537,9 +562,9 @@ async function startTrack() {
   await DB.put('tracks', t);
   state.rec = { track: t, last: null, line: null };
   saveSetting('rec', t.id);
+  showTrackButtons();
   if (!GPS.watching()) startGPS();
   await refreshTracks();
-  showTrackButtons();
   say('Recording track.');
 }
 async function stopTrack() {
@@ -554,6 +579,7 @@ async function stopTrack() {
 }
 function showTrackButtons() {
   $('#b-track').setAttribute('aria-pressed', !!state.rec);
+  $('#b-track').textContent = state.rec ? 'Recording' : 'Track';
   for (const fn of state.trackListeners) fn(!!state.rec);
 }
 
@@ -747,10 +773,13 @@ async function saveApp() {
     return showReady();
   }
   try {
+    // controllerchange also fires on the very first install (clients.claim());
+    // only a page that was already run by an older copy needs reopening
+    const hadCopy = !!navigator.serviceWorker.controller;
     await navigator.serviceWorker.register('sw.js');
     await navigator.serviceWorker.ready;
     state.appSaved = true;
-    navigator.serviceWorker.addEventListener('controllerchange', () => say('A new version of the app is saved. Close and reopen the app to use it.', false, 8000));
+    if (hadCopy) navigator.serviceWorker.addEventListener('controllerchange', () => say('A new version of the app is saved. Close and reopen the app to use it.', false, 8000));
   } catch (err) { console.error(err); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   showReady();
@@ -782,7 +811,6 @@ function setUnit(u) {
 }
 
 function wire() {
-  $('#b-follow').onclick = () => setFollow(!GPS.watching() || !state.follow);
   $('#b-gps').onclick = () => setFollow(true);
   $('#b-mark').onclick = () => {
     const f = fixNow();
@@ -808,7 +836,6 @@ function wire() {
   $('#o-save-noaa').onclick = saveNoaa;
   for (const b of document.querySelectorAll('#o-units button')) b.onclick = () => setUnit(b.dataset.u);
   for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => setTab(b.dataset.tab);
-  $('#depth-key').innerHTML = CHARTLAYERS.DEPTH_BINS.map((b) => `<div><i style="background:${b.col}"></i>${b.lab}</div>`).join('');
   new ResizeObserver(() => document.documentElement.style.setProperty('--readout', `${$('#readout').offsetHeight}px`)).observe($('#readout'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;

@@ -22,12 +22,18 @@ const CHARTLAYERS = (() => {
     { lt: 54.8, col: '#08519c', lab: '36.5 - 54.8' },
     { lt: Infinity, col: '#08306b', lab: '> 54.8' },
   ];
-  const depColor = (d) => (d === null || d === undefined) ? '#eee' : DEPTH_BINS.find((b) => d < b.lt).col;
+  const depColor = (d) => (d === null || d === undefined) ? '#eeeeee' : DEPTH_BINS.find((b) => d < b.lt).col;
+
+  // The depth areas are drawn solid, or the picture under them would tint the colors:
+  // each is its color at 85% over white
+  const solid = (hex) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.85 + 255 * 0.15).toString(16).padStart(2, '0')).join('');
+  const MODIS = { url: 'data/modis_land.jpg', bounds: [[58.6, -155], [61.7, -149]] };      // made by tools/build_modis.py
 
   const svg = (inner) => `<svg class="sw" width="28" height="16" viewBox="0 0 24 14">${inner}</svg>`;
   const SW = {
     depth: svg(DEPTH_BINS.slice(1).map((b, i) => `<rect x="${i * 3}" y="2" width="3" height="10" fill="${b.col}"/>`).join('')),
     land: svg('<rect x="1" y="2" width="22" height="10" fill="#e6dcb5" stroke="#8a7a40"/>'),
+    modis: svg('<rect x="1" y="2" width="22" height="10" fill="#e9eef2" stroke="#567"/><path d="M2 11 L8 4 L12 9 L16 5 L22 11" fill="none" stroke="#567" stroke-width="1.5"/>'),
     coast: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#000" stroke-width="1.5"/>'),
     contour: svg('<path d="M1 10 Q8 2 14 8 T23 4" fill="none" stroke="#1d3b5c" stroke-width="1.2"/>'),
     sound: svg('<text x="12" y="11" text-anchor="middle" font-size="10" fill="#234">12.8</text>'),
@@ -45,7 +51,7 @@ const CHARTLAYERS = (() => {
     cover: svg('<rect x="2" y="2" width="20" height="10" fill="none" stroke="#888" stroke-dasharray="6 4"/>'),
     edna: svg('<circle cx="12" cy="7" r="5" fill="#fc0" stroke="#000"/>'),
     trawl: svg('<circle cx="12" cy="7" r="5" fill="#000" fill-opacity=".7" stroke="#000"/>'),
-    plan: svg('<path d="M12 1 L19 7 L12 13 L5 7 Z" fill="#00a6a6" stroke="#003c3c" stroke-width="1.2"/>'),
+    plan: svg('<circle cx="12" cy="7" r="5" fill="#8b0000" stroke="#fff"/>'),
     planline: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#00a6a6" stroke-width="3" stroke-dasharray="8 3"/>'),
     wpt: svg('<path d="M12 13C8 9 6 7 6 5a6 6 0 0 1 12 0c0 2-2 4-6 8Z" fill="#ffd23f" stroke="#0b2a3a" stroke-width="1.2"/>'),
     track: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#ff5a1f" stroke-width="2.5"/>'),
@@ -131,10 +137,20 @@ const CHARTLAYERS = (() => {
 
     // ---------- chart ----------
     const depare = L.geoJSON(C.depare, { renderer, interactive: false,
-      style: (f) => ({ fillColor: depColor(props(f).DRVAL1), fillOpacity: 0.85, color: '#6d8aa8', weight: 0.4 }) });
+      style: (f) => ({ fillColor: solid(depColor(props(f).DRVAL1)), fillOpacity: 1, color: '#6d8aa8', weight: 0.4 }) });
     const land = L.geoJSON(C.lndare, { renderer, interactive: false,
       pointToLayer: (f, ll) => L.circleMarker(ll, { renderer, radius: 3, color: '#8a7a40', fillColor: '#e6dcb5', fillOpacity: 1, interactive: false }),
       style: { fillColor: '#e6dcb5', fillOpacity: 1, color: '#8a7a40', weight: 0.8 } });
+    // Satellite picture under everything else, seen where the land would be: while it
+    // shows, the land has no fill. If it cannot be loaded the land stays as it was.
+    map.createPane('landpicture').style.zIndex = 150;
+    const modis = L.imageOverlay(MODIS.url, MODIS.bounds, { pane: 'landpicture', interactive: false });
+    let modisLoaded = false;
+    const landFill = () => {
+      const o = modisLoaded && map.hasLayer(modis) ? 0 : 1;
+      land.setStyle((f) => (f.geometry.type === 'Point' ? {} : { fillOpacity: o, opacity: o }));
+    };
+    modis.on('load', () => { modisLoaded = true; landFill(); }).on('add remove', () => setTimeout(landFill));
     const coast = L.geoJSON(C.coalne, { renderer, interactive: false, style: { color: '#000', weight: 1.2 } });
     const contours = L.geoJSON(C.depcnt, { renderer, interactive: false,
       style: (f) => ({ color: '#1d3b5c', weight: props(f).VALDCO <= 10 ? 1.1 : 0.6, opacity: 0.8 }) });
@@ -203,6 +219,7 @@ const CHARTLAYERS = (() => {
     if (trawl) add('trawl', 'Beam trawl 2024', trawl, 'project', false);
     add('depth', 'Depth areas (shallowest charted depth)', depare, 'chart');
     add('land', 'Land', land, 'chart');
+    add('modis', 'Satellite picture on land (NASA MODIS, 11 March 2023)', modis, 'chart');
     add('coast', 'Coastline', coast, 'chart');
     add('contour', 'Depth contours', contours, 'chart');
     add('sound', 'Soundings (zoom in)', soundings, 'chart');
@@ -227,13 +244,61 @@ const CHARTLAYERS = (() => {
       return best;
     }
 
+    // ---------- estimated bottom depth at a point ----------
+    // Inverse-distance weighting of the nearest charted soundings and contour
+    // lines (each contour counts once, at its nearest vertex), kept inside the
+    // depth area's own range. Points are bucketed in a grid so a lookup only
+    // reads the cells near the place.
+    const GY = 0.005, GX = 0.01;                  // about 550 m x 580 m here
+    const grid = new Map();
+    const cellKey = (iy, ix) => iy * 100000 + ix;
+    const put = (y, x, d, id) => {
+      const k = cellKey(Math.floor(y / GY), Math.floor(x / GX));
+      let c = grid.get(k); if (!c) grid.set(k, c = []);
+      c.push(y, x, d, id);
+    };
+    for (const [y, x, d] of sndPts) put(y, x, d, -1);
+    (C.depcnt?.features || []).forEach((f, i) => {
+      const d = props(f).VALDCO;
+      if (d === null || d === undefined) return;
+      for (const [y, x] of lineLatLngs(f.geometry)) put(y, x, d, i);
+    });
+    const SEARCH_M = 2000, NEAREST = 6;
+    function bottomAt(lat, lon) {
+      const area = depthAt(lat, lon);
+      const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+      const ry = Math.ceil(SEARCH_M / ky / GY), rx = Math.ceil(SEARCH_M / kx / GX);
+      const cy = Math.floor(lat / GY), cx = Math.floor(lon / GX);
+      const snd = [], line = new Map();
+      for (let iy = cy - ry; iy <= cy + ry; iy++) for (let ix = cx - rx; ix <= cx + rx; ix++) {
+        const c = grid.get(cellKey(iy, ix)); if (!c) continue;
+        for (let j = 0; j < c.length; j += 4) {
+          const dy = (c[j] - lat) * ky, dx = (c[j + 1] - lon) * kx, m = Math.hypot(dx, dy);
+          if (m > SEARCH_M) continue;
+          const id = c[j + 3];
+          if (id < 0) snd.push([m, c[j + 2]]);
+          else { const o = line.get(id); if (!o || m < o[0]) line.set(id, [m, c[j + 2]]); }
+        }
+      }
+      const near = snd.concat([...line.values()]).sort((a, b) => a[0] - b[0]).slice(0, NEAREST);
+      if (!near.length) return area ? { depth: null, area } : null;
+      let est;
+      if (near[0][0] < 5) est = near[0][1];
+      else { let sw = 0, sd = 0; for (const [m, d] of near) { const w = 1 / (m * m); sw += w; sd += w * d; } est = sd / sw; }
+      if (area) {
+        if (area.DRVAL1 !== null && area.DRVAL1 !== undefined) est = Math.max(est, area.DRVAL1);
+        if (area.DRVAL2 !== null && area.DRVAL2 !== undefined && area.DRVAL2 > (area.DRVAL1 ?? -1e9)) est = Math.min(est, area.DRVAL2);
+      }
+      return { depth: est, area, nearestM: near[0][0] };
+    }
+
     // Names for the log's transect list
     const transects = [...(C.summer_tx_bbox?.features || []), ...(C.summer_tx?.features || [])].map(txName)
       .concat((C.bird_tx?.features || []).map(birdName));
 
     function setUnit(u) { unit = u; updateSoundings(); }
 
-    return { items, depthAt, setUnit, transects: [...new Set(transects)], updateSoundings };
+    return { items, depthAt, bottomAt, setUnit, transects: [...new Set(transects)], updateSoundings };
   }
 
   return { build, DEPTH_BINS, SW, lineLatLngs };

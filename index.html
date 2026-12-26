@@ -38,7 +38,6 @@
 </div>
 
 <div id="buttons">
-  <button id="b-follow" aria-pressed="false">Follow</button>
   <button id="b-mark">Mark</button>
   <button id="b-track" aria-pressed="false">Track</button>
   <button id="b-wpts">Waypoints</button>
@@ -69,10 +68,11 @@
   <header><h2>Layers</h2><button class="close">Close</button></header>
   <h3>Base map</h3>
   <div id="base-list"></div>
-  <p class="hint">The vector chart is stored on this device and always works with no signal. The NOAA chart works with no
+  <p class="hint">The vector chart and the bathymetry are stored on this device and always work with no signal. The bathymetry
+    shows the shape of the seabed from past surveys, not hazards. The NOAA chart works with no
     signal only where it has been saved (Options). Its soundings are in <b>feet</b>.</p>
   <div id="layer-list"></div>
-  <h3>Shallowest charted depth (m, MLLW)</h3>
+  <h3 id="depth-key-title">Shallowest charted depth (m, MLLW)</h3>
   <div id="depth-key"></div>
 </div>
 
@@ -98,9 +98,8 @@
   <p><b>Not for navigation.</b> Use with the vessel's chartplotter and radar, not in place of them.</p>
   <h3>Buttons</h3>
   <dl>
-    <dt>Follow</dt><dd>Light blue: the map stays centered on the boat. Dragging the map turns it off.</dd>
     <dt>Mark</dt><dd>Saves the boat's position as a waypoint. Add a name, then Save.</dd>
-    <dt>Track</dt><dd>Light blue: the boat's track is being recorded, a point every 5 seconds when moving. Tap again to stop.
+    <dt>Track</dt><dd>Light blue and marked <b>Recording</b>: the boat's track is being recorded, a point every 5 seconds when moving. Tap again to stop.
       Every point is saved at once. If the app crashes or is closed, recording carries on when it is reopened; after more
       than 6 hours it starts a new track for the new day. Keep the app on screen: the tablet records nothing while
       the screen is off.</dd>
@@ -113,6 +112,9 @@
   </dl>
   <h3>Boat and GPS</h3>
   <ul>
+    <li>The snowy picture on land is a NASA satellite image (MODIS, 11 March 2023), for getting your bearings. Turn it off in
+      Layers. Its detail is about 250 m; use the black coastline, not the picture, for the shore.</li>
+    <li>The map stays centered on the boat until you drag it.</li>
     <li>The red arrow points the way the boat is moving; a dot when stopped. The circle shows GPS accuracy.</li>
     <li>Bearings and course are <b>true</b>. Magnetic variation here is about 14&deg;E.</li>
     <li><b>GPS LOST</b> means the position has not updated for 15 seconds. The boat is drawn grey at its last position.</li>
@@ -122,7 +124,11 @@
   <ul>
     <li>Depths are <b>charted</b> (NOAA ENC, chart datum MLLW), not a sounder reading. Cook Inlet's tide range is over
       6 m (20 ft): at low water on a minus tide there is less water than charted.</li>
-    <li>The readout gives the charted depth range of the area the boat is in.</li>
+    <li>The readout gives the bottom depth estimated from the nearest charted soundings and depth contours
+      (weighted by distance, kept within the charted depth area's range). Between soundings it is an estimate.</li>
+    <li>With <b>Bathymetry</b> as the base map (Layers), the readout says <b>Grid depth</b> and comes from the 50 m grid,
+      Homer to Chinitna. Each cell is one depth for 50 m of seabed, so a rock or narrow shoal may not show. Where
+      the grid has no data the readout goes back to the charted depth. Use the charted depth to stay safe.</li>
   </ul>
   <h3>If something is wrong</h3>
   <dl>
@@ -261,6 +267,7 @@
 <script src="js/db.js"></script>
 <script src="js/gps.js"></script>
 <script src="js/chart.js"></script>
+<script src="js/bathy.js"></script>
 <script src="js/app.js"></script>
 <script src="js/log.js"></script>
 </body>

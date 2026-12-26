@@ -17,17 +17,6 @@ chartplotter and radar.
 
 Address: https://winter.oceanbight.com
 
-## Put it online (once)
-
-1. DNS for oceanbight.com: add a CNAME record, host `winter`, value `yarimitsu.github.io`.
-2. Create a GitHub repository (for example `winter`), and from this folder:
-   `git init`, `git add .`, `git commit -m "WINTER app"`, `git branch -M main`, then add the remote and push.
-   The first push is about 45 MB (the chart is 41 MB; GitHub's limit is 100 MB a file).
-3. Repository *Settings*, *Pages*: deploy from branch `main`, folder `/ (root)`. *Custom domain* should read
-   `winter.oceanbight.com` (from the `CNAME` file).
-4. When the certificate is issued, tick *Enforce HTTPS*. GPS, offline use and the serial GPS all need https.
-
-Set this up before preparing the tablet: saved data belongs to the web address and does not follow if it changes.
 
 ## Set up the captain's tablet (once, on wifi or Starlink)
 
@@ -45,13 +34,13 @@ app. Keep the screen on while recording a track: the tablet records nothing with
 
 ## Using it (the tablet)
 
-- **Follow**, **Mark** (waypoint at the boat), **press and hold** (waypoint anywhere), **Track** (record).
+- **Mark** (waypoint at the boat), **press and hold** (waypoint anywhere), **Track** (record).
 - **Tap a transect line**: *Run line* shows how far left or right of the line the boat is, the bearing to steer for
   the next turn of the line, and the distance left. *Reverse* runs it the other way. Before reaching the line it
   shows distance and bearing to the start.
 - **Tap a station** (eDNA site, previous eDNA, 2024 trawl, mooring): *Go to* shows distance, bearing and time to go.
 - **Waypoints** lists saved waypoints and eDNA sites, nearest first, and the tracks below them.
-- **Layers**: base map (vector chart, NOAA chart, imagery) and every layer from the chart viewer.
+- **Layers**: base map (vector chart, 50 m bathymetry, NOAA chart, imagery) and every layer from the chart viewer.
 - **Options**: depth units (feet, fathoms, meters), offline status, saving the NOAA chart.
 - Bearings and course are true.
 
@@ -109,7 +98,9 @@ Windows has no GPS of its own, so the log needs one of these:
 The chart and project layers come from `../chart_viewer/chart_data.js` (built by `../scripts/build_chart_viewer.R`).
 The eDNA sites come from the newest `../eDNA/edna_candidate_sites_*.csv` (the chart viewer's CSV export).
 
-After changing either, or any app file, run:
+The bathymetry grid is rebuilt only if its source changes: `Rscript tools/build_bathy.R`.
+
+After changing any of these, or any app file, run:
 
     node tools/release.js
 
@@ -126,14 +117,22 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `js/db.js` | IndexedDB storage |
 | `js/gps.js` | Tablet GPS and serial NMEA (Web Serial) |
 | `js/chart.js` | Chart and project layers from `chart_data.js` (same styles as the chart viewer) |
+| `js/bathy.js` | 50 m bathymetry base map and its depth readout |
 | `js/app.js` | Navigate tab: map, GPS, waypoints, tracks, go-to, layers, offline |
 | `js/log.js` | Log tab |
 | `sw.js` | Service worker: keeps the app, chart and NOAA tiles on the device |
 | `data/chart_data.js` | Copy of the chart viewer's data (41 MB) |
+| `data/bathy.bin` | 50 m bathymetry grid, Homer to Chinitna (2.6 MB, generated) |
+| `tools/build_bathy.R` | Builds `data/bathy.bin` from `COOK INLET/GIS/layers/bath/CI_bath.tif` |
+| `data/modis_land.jpg` | Satellite picture on land: NASA MODIS Terra, 11 March 2023 (generated) |
+| `tools/build_modis.py` | Downloads and builds `data/modis_land.jpg` |
 | `data/plan.gpx` | eDNA sites (generated) |
 | `tools/release.js` | Prepare a release (see above) |
-| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (40 checks in headless Chrome) |
+| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (41 checks in headless Chrome); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
 | `vendor/` | Leaflet 1.9.4 and fonts, so the app needs nothing from other sites |
+
+Opening `index.html` straight from the folder also works for a look (not offline saving); its bathymetry and eDNA sites
+come from `data/local_files.js`, which `tools/release.js` makes and git ignores.
 
 On `localhost` the service worker is switched off so edits show at once. To try the app locally:
 `python -m http.server 8080` in this folder, then open http://localhost:8080.

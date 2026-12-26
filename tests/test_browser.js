@@ -78,7 +78,9 @@ async function launch(port, profile) {
 const click = (sel) => `(document.querySelector(${JSON.stringify(sel)}).click(), true)`;
 const text = (sel) => `document.querySelector(${JSON.stringify(sel)}).textContent`;
 
-(async () => {
+module.exports = { serve, launch, click, text, sleep, SHOTS };      // for the other browser tests
+
+if (require.main === module) (async () => {
   const srv = await serve();
   const port = srv.address().port;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_chrome_'));
@@ -95,7 +97,11 @@ const text = (sel) => `document.querySelector(${JSON.stringify(sel)}).textConten
     await b.evaluate(click('#b-gps'));
     ok('GPS fix shown', await b.waitFor("document.querySelector('#r-pos').textContent.includes('N')"), await b.evaluate(text('#r-pos')));
     ok('charted depth at boat', /ft/.test(await b.evaluate(text('#r-depth'))), await b.evaluate(text('#r-depth')));
-    ok('follow on', (await b.evaluate("document.querySelector('#b-follow').getAttribute('aria-pressed')")) === 'true');
+    ok('depth readout is one estimated depth, not a range', /^\d+ ft$/.test(await b.evaluate(text('#r-depth'))), await b.evaluate(text('#r-depth')));
+    console.log('     bottom depth samples (m): ' + await b.evaluate(`[[60.12,-152.60],[60.10,-152.55],[60.05,-152.40],[59.9,-152.3]].map(([y,x]) => {
+      const r = APP.state.chart.bottomAt(y, x); return r && r.depth !== null ? r.depth.toFixed(1) + ' (area ' + r.area?.DRVAL1 + '-' + r.area?.DRVAL2 + ', nearest ' + Math.round(r.nearestM) + ' m)' : 'none'; }).join('; ')`));
+    console.log('     ms per lookup: ' + await b.evaluate('(() => { const t = performance.now(); for (let i = 0; i < 200; i++) APP.state.chart.bottomAt(60 + i / 1000, -152.5); return ((performance.now() - t) / 200).toFixed(2); })()'));
+    ok('map follows the boat', await b.evaluate('APP.state.follow === true'));
 
     // mark a waypoint at the boat
     await b.evaluate(click('#b-mark'));
@@ -107,6 +113,8 @@ const text = (sel) => `document.querySelector(${JSON.stringify(sel)}).textConten
     // record a track while the boat moves north
     await b.evaluate(click('#b-track'));
     ok('track recording', await b.waitFor('APP.isRecording()'));
+    ok('track button light blue and says Recording', await b.waitFor("(e => e.textContent === 'Recording' && getComputedStyle(e).backgroundColor === 'rgb(135, 206, 235)')(document.querySelector('#b-track'))", 3000));
+    await b.shot('0_recording.png');
     for (let i = 1; i <= 5; i++) { await b.gps(60.12 + i * 0.0005, -152.60); await sleep(5600); }   // about 19 kn
     await b.evaluate(click('#b-track'));
     await b.waitFor('!APP.isRecording()');

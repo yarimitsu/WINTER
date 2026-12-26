@@ -3,16 +3,16 @@
 // APP_VERSION and DATA_VERSION are written by tools/release.js from the files'
 // contents: run it before every publish, or devices keep the old copy. The
 // 41 MB chart is in its own cache, so an app-only change does not download it again.
-const APP_VERSION = '242ef4a888';
-const DATA_VERSION = '768c1ff418';
+const APP_VERSION = '0849039c95';
+const DATA_VERSION = 'd4efd5b87e';
 const APP_CACHE = 'winter-app-' + APP_VERSION;
 const DATA_CACHE = 'winter-data-' + DATA_VERSION;
 const TILE_CACHE = 'winter-noaa-tiles';      // filled from the page (Options) and while viewing; never deleted here
 const APP_FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png',
-  'js/nav.js', 'js/db.js', 'js/gps.js', 'js/chart.js', 'js/app.js', 'js/log.js',
+  'js/nav.js', 'js/db.js', 'js/gps.js', 'js/chart.js', 'js/bathy.js', 'js/app.js', 'js/log.js',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/fonts/Inter.woff2', 'vendor/fonts/SourceSerif4.woff2',
   'vendor/images/layers.png', 'vendor/images/layers-2x.png', 'vendor/images/marker-icon.png', 'vendor/images/marker-shadow.png'];
-const DATA_FILES = ['data/chart_data.js', 'data/plan.gpx'];
+const DATA_FILES = ['data/chart_data.js', 'data/bathy.bin', 'data/modis_land.jpg', 'data/plan.gpx'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

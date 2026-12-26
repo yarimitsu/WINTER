@@ -1,0 +1,22 @@
+// The app opened straight from its folder (file://) in headless Chrome:  node tests/test_file.js
+const { serve, launch, sleep, SHOTS } = require('./test_browser.js');
+const fs = require('fs'), os = require('os'), path = require('path');
+let failed = 0;
+const ok = (name, cond, got) => { if (!cond) failed++; console.log(cond ? 'PASS' : 'FAIL', name, cond ? '' : JSON.stringify(got)); };
+(async () => {
+  const srv = await serve();
+  const b = await launch(srv.address().port, fs.mkdtempSync(path.join(os.tmpdir(), 'winter_file_')));
+  try {
+    await b.go('file:///' + path.resolve(__dirname, '..', 'index.html').replace(/\\/g, '/'));
+    ok('chart loads', await b.waitFor('APP.state.chartLoaded', 60000));
+    ok('eDNA sites', await b.waitFor('APP.state.plan.length === 12', 5000));
+    await b.evaluate("setBase('bathy'); true");
+    ok('bathymetry loads', await b.waitFor('BATHY.ready() && Math.abs(BATHY.depthAt(60.05, -152.40) - 41.49) < 0.3', 10000));
+    ok('satellite picture', await b.waitFor("APP.state.items.find(i => i.key === 'land').layer.getLayers().find(l => l.feature.geometry.type !== 'Point').options.fillOpacity === 0", 5000));
+    ok('no red banner', await b.evaluate("document.querySelector('#alert').classList.contains('hidden')"), await b.evaluate("document.querySelector('#alert').textContent"));
+    await sleep(800); await b.shot('f1_from_folder.png');
+    ok('no JavaScript errors', b.errors.length === 0, b.errors);
+  } catch (err) { failed++; console.log('FAIL exception', err.message); }
+  b.close(); srv.close();
+  setTimeout(() => process.exit(failed ? 1 : 0), 500);
+})();

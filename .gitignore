@@ -2,3 +2,4 @@ node_modules/
 *.log
 Thumbs.db
 /_status.md
+/data/local_files.js

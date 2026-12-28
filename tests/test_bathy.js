@@ -44,7 +44,7 @@ const has = (key) => `APP.state.map.hasLayer(APP.state.items.find(i => i.key ===
     await b.evaluate(click('.panel:not(.hidden) .close'));
     for (const [n, z] of [['b2_wide', 9], ['b3_mid', 12], ['b4_close', 15]]) { await b.evaluate(`APP.state.map.setView([60.08, -152.5], ${z}, { animate: false }); true`); await sleep(1200); await b.shot(`${n}.png`); }
 
-    ok('grid saved on the device', await b.waitFor("caches.match('data/bathy.bin').then(r => !!r)", 90000));
+    ok('grid saved on the device', await b.waitFor("caches.match('data/bathy.bin', { ignoreSearch: true }).then(r => !!r)", 90000));
     await b.evaluate('navigator.serviceWorker.ready.then(() => true)');
     await b.waitFor('navigator.serviceWorker.controller !== null');
     srv.close(); srv.closeAllConnections();

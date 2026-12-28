@@ -202,10 +202,25 @@ async function readData(name) {
   return r.arrayBuffer();
 }
 
+// The map is opened from the copy saved on this device. The first time there is none: wait for
+// the service worker to download and save it, rather than download it a second time here.
+async function chartFile() {
+  const name = 'data/chart_data.js', saved = () => ('caches' in window ? caches.match(name, { ignoreSearch: true }).catch(() => null) : null);
+  if (location.protocol === 'file:' || !state.saving) return name;
+  if (!(await saved())) await state.saving;
+  if (navigator.serviceWorker.controller) return name;
+  const r = await saved();                   // a forced refresh goes round the service worker
+  return r ? URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'text/javascript' })) : name;
+}
+
 async function loadChart() {
-  const t0 = performance.now();
+  let t0;
   try {
-    await loadScript('data/chart_data.js');
+    const file = await chartFile();
+    $('#loading').textContent = 'Opening the chart\u2026';
+    t0 = performance.now();
+    await loadScript(file);
+    if (file.startsWith('blob:')) URL.revokeObjectURL(file);
   } catch (err) {
     $('#loading').textContent = 'The chart could not be loaded. Connect to the internet and reopen the app.';
     return;
@@ -865,8 +880,34 @@ async function showReady() {
     const e = await navigator.storage.estimate();
     const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
     $('#o-storage').textContent = `Using ${Math.round(e.usage / 1e6)} MB of ${Math.round(e.quota / 1e6)} MB. ` +
-      (persisted ? 'Storage is marked persistent.' : 'Storage is not marked persistent: export often.');
+      (persisted ? 'Storage is marked persistent.' : 'Storage is not marked persistent: the browser could clear the maps and data if the disk gets full. Install the app (above) to prevent that.');
   }
+}
+
+// ---------- installing ----------
+// The browser says when it can install the app; the button then does it. Same data as in the tab.
+let installOffer = null;
+const installed = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installOffer = e; showInstall(); });
+window.addEventListener('appinstalled', () => { installOffer = null; showInstall(true); });
+function showInstall(justNow = false) {
+  $('#o-install').classList.toggle('hidden', !installOffer);
+  $('#o-install-info').textContent = installed() ? 'Installed: this is the installed app.'
+    : justNow ? `Installed. Close this tab and open WINTER from the ${GPS.LAPTOP ? 'Start menu' : 'home screen'}.`
+    : installOffer ? 'Gives WINTER its own icon and window. Anything already saved here stays.'
+    : location.protocol === 'file:' ? 'Test copy, opened from a folder: install from the website, winter.oceanbight.com.'
+    : GPS.LAPTOP && !BACKUP.supported() ? 'Open winter.oceanbight.com in Chrome or Edge to install it. This browser cannot, and it cannot save files to the shared folder by itself.'
+    : GPS.LAPTOP ? 'If it is already installed, open WINTER from the Start menu. If not: in Chrome, the three-dot menu, "Cast, save, and share", "Install page as app"; in Edge, the three-dot menu, "Apps", "Install this site as an app".'
+    : 'If it is already installed, open WINTER from the home screen. If not: Chrome menu, "Add to Home screen", "Install".';
+}
+async function install() {
+  const e = installOffer;
+  if (!e) return;
+  installOffer = null;                       // an offer can be used once
+  await e.prompt();
+  const { outcome } = await e.userChoice;
+  if (outcome !== 'accepted') showInstall();
+  else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(showReady, () => {});
 }
 
 async function saveApp() {
@@ -880,8 +921,19 @@ async function saveApp() {
     // controllerchange also fires on the very first install (clients.claim());
     // only a page that was already run by an older copy needs reopening
     const hadCopy = !!navigator.serviceWorker.controller;
-    await navigator.serviceWorker.register('sw.js');
-    await navigator.serviceWorker.ready;
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (!e.data || !e.data.total || state.chartLoaded) return;
+      $('#loading').textContent = `Saving the maps on this device: ${Math.min(100, Math.round(e.data.download / e.data.total * 100))}% of ${Math.round(e.data.total / 1e6)} MB. This is done once. Keep the app open.`;
+    });
+    navigator.serviceWorker.startMessages();
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const first = !reg.active && (reg.installing || reg.waiting);
+    if (first) {                             // resolves when saved and in use, or when it could not be saved
+      await new Promise((resolve, reject) => {
+        const check = () => { if (first.state === 'activated') resolve(); else if (first.state === 'redundant') reject(new Error('the maps could not be saved')); };
+        first.addEventListener('statechange', check); check();
+      });
+    } else await navigator.serviceWorker.ready;
     state.appSaved = true;
     if (hadCopy) navigator.serviceWorker.addEventListener('controllerchange', () => say('A new version of the app is saved. Close and reopen the app to use it.', false, 8000));
   } catch (err) { console.error(err); }
@@ -935,6 +987,8 @@ function wire() {
   $('#e-goto').onclick = () => { const w = state.editing; goTo({ kind: 'point', name: w.name, lat: w.lat, lon: w.lon }); };
   $('#g-stop').onclick = stopGoto;
   $('#g-rev').onclick = () => { const t = state.target; if (t && t.kind === 'line') runLine(t.name, t.pts.slice().reverse()); };
+  $('#o-install').onclick = () => install().catch((err) => say(`Not installed: ${err.message}`, true, 8000));
+  showInstall();
   $('#s-export').onclick = exportGPX;
   $('#s-send').classList.toggle('hidden', !BACKUP.canSend() || GPS.LAPTOP);
   $('#s-send').onclick = () => LOG.withName(() => BACKUP.send());
@@ -1004,7 +1058,7 @@ async function init() {
   readyResolve();
   try { const t = JSON.parse(setting('target', 'null')); if (t) { state.target = t; updateGoto(); } } catch (_) { /* none */ }
   setTab(setting('tab', 'nav'));
-  saveApp();
+  state.saving = saveApp();
   loadPlan();
   setTimeout(loadChart, 50);    // let the page paint "Loading chart" first
 }

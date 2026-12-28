@@ -86,6 +86,9 @@
   <h3>Depth units</h3>
   <div class="row" id="o-units"><button data-u="ft">Feet</button><button data-u="fm">Fathoms</button><button data-u="m">Meters</button></div>
   <p class="hint">For the depth readout and the vector soundings. The vector chart's depth colors are in meters.</p>
+  <h3>Install on this device</h3>
+  <button id="o-install" class="primary hidden">Install WINTER</button>
+  <p id="o-install-info"></p>
   <h3>Use with no signal</h3>
   <p id="o-ready">Checking.</p>
   <button id="o-save-noaa" class="primary">Save NOAA chart for the survey area</button>
@@ -146,12 +149,12 @@
   <dl>
     <dt>No position</dt><dd>Turn on Location in the tablet's settings and allow it for Chrome (Settings, Apps, Chrome,
       Permissions, Location: "Allow only while using the app", precise on). Go outside; the first fix can take minutes.</dd>
-    <dt>Blank map</dt><dd>Choose "Vector chart" in Layers. If "Loading chart" never ends, the app is not saved: reconnect
+    <dt>Blank map</dt><dd>Choose "Vector chart" in Layers. If the chart never opens, the app is not saved: reconnect
       to the internet and reopen it.</dd>
   </dl>
   <h3>Keep waypoints and tracks safe</h3>
-  <p>They are stored only on this device. Uninstalling the app or clearing Chrome's data deletes them. Export GPX at the end
-    of each day.</p>
+  <p>They are stored only on this device. Uninstalling the app or clearing Chrome's data deletes them. At the end of
+    each day tap <b>Waypoints</b>, <b>Send to shared folder</b> (needs internet), or <b>Back up everything</b> and copy the file off.</p>
 </div>
 
 <!-- Waypoint editor -->
@@ -176,6 +179,11 @@
 
   <p id="l-local" class="hidden nopos"><b>Do not log here.</b> This page was opened from a folder. Its data are separate from the
     website's and may not be kept. Use winter.oceanbight.com (it works with no signal once opened).</p>
+
+  <div id="l-nocopy" class="lp-sec hidden">
+    <p class="nopos" id="l-nocopy-text"></p>
+    <button id="l-nocopy-go" class="primary"></button>
+  </div>
 
   <div class="lp-sec">
     <div class="lp-row">

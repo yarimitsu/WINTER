@@ -168,8 +168,10 @@ const ready = 'APP.state.cfg && LOG._st.ready';
 
     // ---------- automatic backup (a private folder stands in for the chosen one) ----------
     const read = `(async () => { const d = await navigator.storage.getDirectory(), out = []; for await (const [k, h] of d.entries()) out.push([k, JSON.parse(await (await h.getFile()).text()).stores.events.length]); return out; })()`;
+    const warned = await lap.evaluate("!document.querySelector('#l-nocopy').classList.contains('hidden') && document.querySelector('#l-nocopy-go').textContent === 'Choose shared folder'");
     await lap.evaluate('navigator.storage.getDirectory().then(d => BACKUP._use(d)).then(() => true)');
     const f1 = await lap.evaluate(read);
+    ok('warning at the top of the log goes once files are saved', warned && await lap.evaluate("document.querySelector('#l-nocopy').classList.contains('hidden')"), warned);
     await tag(lap, 'EK80', 'after the folder was chosen');
     ok('a new entry reaches the backup folder by itself', await lap.waitFor(`${read}.then(f => f[0][1] === ${f1[0][1] + 1})`, 30000), [f1, await lap.evaluate(read)]);
     ok('one file per day', (await lap.evaluate(read)).length === 1 && /^\d{4}-\d\d-\d\d_winter_Laptop-1_\w+\.json$/.test(f1[0][0]), f1);
@@ -191,6 +193,24 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     const g1 = await lap.evaluate('BACKUP.mergeFolder()'), g2 = await lap.evaluate('BACKUP.mergeFolder()');
     ok('one tap merges the folder; a file still arriving is named, not fatal', g1.added === 1 && g1.from.length === 1 && g1.skipped.length === 1, g1);
     ok('files already merged are not read again', g2.from.length === 0 && g2.skipped.length === 1, g2);
+    // ---------- a browser's data are lost: everything comes back from the folder ----------
+    const had = await fast.evaluate(`(async () => { await BACKUP.write(); await BACKUP.write(); const o = {}; for (const s of ['ops', 'events', 'tracks', 'waypoints']) o[s] = (await DB.getAll(s)).map(r => r.id).sort(); o.points = (await DB.getAll('track_points')).filter(p => p.device_id === APP.state.cfg.device_id).map(p => p.id).sort(); o.id = APP.state.cfg.device_id; return JSON.stringify(o); })()`);
+    await fast.evaluate("(async () => { for (const s of DB.STORES) await DB.clear(s); localStorage.clear(); })().then(() => true)");
+    // the website is off, so this opens from the saved copy
+    await fast.go('about:blank'); await open(fast);
+    ok('after losing the data the app starts empty, as a new device', await fast.evaluate(`LOG._st.events.length === 0 && APP.state.cfg.device_id !== '${JSON.parse(had).id}'`));
+    await name(fast, 'Laptop 2');
+    await fast.evaluate('navigator.storage.getDirectory().then(d => BACKUP._use(d)).then(() => BACKUP.mergeFolder()).then(() => true)');
+    const back = JSON.parse(await fast.evaluate("(async () => { const o = {}; for (const s of ['ops', 'events', 'tracks', 'waypoints', 'track_points']) o[s] = (await DB.getAll(s)).map(r => r.id); return JSON.stringify(o); })()")), want = JSON.parse(had);
+    ok('merging the folder brings back every entry, track, waypoint and own track point', ['ops', 'events', 'tracks', 'waypoints'].every((s) => want[s].every((x) => back[s].includes(x))) && want.points.length > 3 && want.points.every((x) => back.track_points.includes(x)), [want, back].map((o) => Object.entries(o).map(([k, v]) => [k, v.length])));
+
+    // ---------- installing, and the warning when there are no files ----------
+    ok('no such warning on the tablet', await tab.evaluate("document.querySelector('#l-nocopy').classList.contains('hidden')"));
+    ok('Install button appears when the browser offers it, and installs', await lap.evaluate(`(async () => { const hid = document.querySelector('#o-install').classList.contains('hidden'); let asked = 0;
+      const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = async () => { asked++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e);
+      const b = document.querySelector('#o-install'), shown = !b.classList.contains('hidden'); b.click(); await new Promise(r => setTimeout(r, 100)); window.dispatchEvent(new Event('appinstalled'));
+      return shown && asked === 1 && b.classList.contains('hidden') && document.querySelector('#o-install-info').textContent.startsWith('Installed.'); })()`));
+
     // ---------- faults ----------
     await lap.evaluate('DB._close(); true');
     const was = await n(lap, 'events');

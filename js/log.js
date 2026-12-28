@@ -590,6 +590,15 @@ const LOG = (() => {
       : BACKUP.supported() ? `Automatic backup is off. ${when}` : when;
     $('#l-backup-info').textContent = text;
     $('#l-backup-info').classList.toggle('nopos', dirState !== 'on');
+    // A laptop can keep ordinary files by itself: say so at the top until it does
+    const need = GPS.LAPTOP && location.protocol !== 'file:' && dirState !== 'on';
+    $('#l-nocopy').classList.toggle('hidden', !need);
+    $('#l-nocopy-go').classList.toggle('hidden', !BACKUP.supported());
+    $('#l-nocopy-text').textContent = !BACKUP.supported() ? 'Use Chrome or Edge on a laptop. This browser cannot save files to the shared folder by itself, so entries are saved in the browser only. To move what is already here: Back up now, then Merge backups in Chrome or Edge.'
+      : dirState === 'failed' ? `Files are NOT being saved to "${dir}": ${error}. Entries are saved in the browser only.`
+      : dirState === 'ask' ? `Saving files to "${dir}" is paused. Until you resume, new entries are saved in the browser only.`
+      : 'Entries are saved in the browser only. Choose a folder, and a file for each date is saved there too, by itself.';
+    $('#l-nocopy-go').textContent = b.textContent;
   }
 
   // ---------- clear ----------
@@ -687,6 +696,7 @@ const LOG = (() => {
     $('#l-send').classList.toggle('hidden', !BACKUP.canSend() || GPS.LAPTOP);
     $('#l-send').onclick = () => withName(() => BACKUP.send());
     $('#l-folder').onclick = () => BACKUP.chooseFolder();
+    $('#l-nocopy-go').onclick = () => BACKUP.chooseFolder();
     BACKUP.onChange(() => { showBackup(); renderDevices(); renderDaysSoon(); });
     DB.onChange((store) => { if (store !== 'track_points' && store !== 'meta' && store !== 'tags') renderDaysSoon(); });
     APP.onView(() => { renderTable(); drawMap(); });

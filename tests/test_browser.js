@@ -157,7 +157,7 @@ if (require.main === module) (async () => {
 
     // ---------- the service worker saves the app; then no signal ----------
     ok('service worker installed', await b.waitFor('navigator.serviceWorker.controller !== null || navigator.serviceWorker.ready.then(() => true)', 60000));
-    ok('vector chart saved on device', await b.waitFor("caches.match('data/chart_data.js').then(r => !!r)", 90000));
+    ok('vector chart saved on device', await b.waitFor("caches.match('data/chart_data.js', { ignoreSearch: true }).then(r => !!r)", 90000));
     await b.evaluate(click('#b-options'));
     await sleep(1500);
     ok('options says ready for no signal', (await b.evaluate(text('#o-ready'))).startsWith('Yes'), await b.evaluate(text('#o-ready')));

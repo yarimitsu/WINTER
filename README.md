@@ -1,33 +1,33 @@
 # WINTER: vessel navigation and science log
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 One web app with two tabs, for the Beluga WINTER survey (Cook Inlet, 2027-2029):
 
-- **Navigate** (the captain's tablet): the survey chart with the boat's position from the tablet's GPS, layers that
+- **Navigate** (mainly the navigation tablet): the survey chart with the boat's position from the device's GPS, layers that
   switch on and off, the eDNA sites, transect lines you can tap to steer along, waypoints, and recorded tracks.
-- **Log** (the science laptop): timed entries for CTD casts, eDNA, benthic trawls and acoustic transects, quick
-  tags and notes, each with a position when one is available. Exports one CSV.
+- **Log** (mainly the science laptops): timed entries for CTD casts, eDNA, benthic trawls and acoustic transects, quick
+  tags and notes, each with a position when one is available. Exports CSV files by date.
+
+Both tabs work on every device. Each device stores its own data, by date, and they are merged later (below).
 
 Both work with no internet once the app has been opened online. Starlink is the normal connection; losing it changes
-nothing except the satellite imagery base map.
-
-**Not for navigation.** Charted depths are NOAA ENC at chart datum (MLLW), not a sounder. Use it beside the vessel's
-chartplotter and radar.
+nothing except the satellite imagery base map, *Sync time*, app updates, and OneDrive passing files between devices.
 
 Address: https://winter.oceanbight.com
-
 
 ## Set up the navigation tablet (once, on wifi or Starlink)
 
 1. Open https://winter.oceanbight.com in **Chrome**.
-2. Chrome menu, *Add to Home screen*, *Install*. Close Chrome and open **WINTER** from the home screen.
-3. Allow location: *Precise*, *While using the app*.
-4. Wait a minute for the app and chart (41 MB) to be saved. *Options* then shows *Use with no signal: Yes*.
-5. *Options*, **Save NOAA chart for the survey area** (about 4,000 tiles, roughly 60-80 MB). This is the raster NOAA
+2. Keep the page open while it shows *Saving the maps on this device* (about 45 MB, once). *Options, Use with no signal*
+   then says *Yes*.
+3. *Options, Install WINTER* (or Chrome menu, *Add to Home screen*, *Install*). Close Chrome and open **WINTER** from the home screen.
+4. Allow location: *Precise*, *While using the app*.
+5. **Log** tab: give the tablet its name. It is asked once and remembered (*rename* changes it).
+6. *Options*, **Save NOAA chart for the survey area** (about 4,000 tiles, roughly 60-80 MB). This is the raster NOAA
    chart, with soundings in feet, Homer to Chinitna Bay, with more detail around Tuxedni. Optional: the vector chart
    is always there.
-6. Test: airplane mode, swipe the app closed, reopen it. The chart, boat, eDNA sites and waypoints should appear.
+7. Test: airplane mode, swipe the app closed, reopen it. The chart, boat, eDNA sites and waypoints should appear.
 
 Android settings worth checking: *Settings, Apps, Chrome, Battery*: **Unrestricted**, so Android does not stop the
 app. Keep the screen on while recording a track: the tablet records nothing with the screen off.
@@ -36,14 +36,15 @@ app. Keep the screen on while recording a track: the tablet records nothing with
 
 - **Note** logs the time and position, then takes what you type. The **Log** tab works on the tablet too (quick tags, casts,
   trawls); everything the captain records, waypoints included, is in the merged CSV.
-- **Mark** (waypoint at the boat), **press and hold** (waypoint anywhere), **Track** (record).
+- **Mark** (waypoint at the boat), **press and hold** (waypoint anywhere), **Track** (record; the button is light blue while recording).
+- **Track points** are saved every 5 seconds and at least 10 m apart, or once a minute when stopped. Positions worse than 100 m are left out.
 - **Tap a transect line**: *Run line* shows how far left or right of the line the boat is, the bearing to steer for
   the next turn of the line, and the distance left. *Reverse* runs it the other way. Before reaching the line it
   shows distance and bearing to the start.
 - **Tap a station** (eDNA site, previous eDNA, 2024 trawl, mooring): *Go to* shows distance, bearing and time to go.
 - **Waypoints** lists saved waypoints and eDNA sites, nearest first, and the tracks below them.
 - **Layers**: base map (vector chart, 50 m bathymetry, NOAA chart, imagery) and every layer from the chart viewer.
-- **Options**: depth units (feet, fathoms, meters), offline status, saving the NOAA chart.
+- **Options**: depth units (feet, fathoms, meters), installing, offline status, saving the NOAA chart, *Sync time*, storage.
 - Bearings and course are true.
 
 ## Keeping the data safe
@@ -56,6 +57,9 @@ Everything (waypoints, tracks, log entries) is stored in the browser's database 
 - **A track left recording survives a crash or restart**: on reopening, the app restarts the GPS and carries on
   with the same track. If more than 6 hours have passed (left on overnight), it closes the old track where it stopped
   and starts a new one, so each day gets its own track.
+- **The maps are downloaded once per device** (about 45 MB), while the screen shows the progress; keep the app open until it is
+  done. After that they are opened from the device. An app update downloads only map files that have changed. Each browser keeps its own
+  copy, so always open the app the same way (the installed icon is best; not a private window).
 - The app asks Chrome to mark its storage **persistent**, so Android does not clear it when space is low.
   *Options, Storage* says whether that was granted.
 - What you type in a note is saved as you type, before you tap Save.
@@ -63,8 +67,11 @@ Everything (waypoints, tracks, log entries) is stored in the browser's database 
   copy somewhere else:
   - **Laptops:** *Log, Choose shared folder*: a OneDrive folder. One file per date per laptop, rewritten within 20 seconds of a new entry and 5 minutes of
     new track points. After Chrome restarts it may be paused until you tap *Resume automatic backup*.
-  - **Tablet:** *Waypoints, Back up everything* at the end of each day, and copy the file off. Use the folder button
-    in the Log tab if the tablet shows it.
+  - **Tablet:** *Waypoints* (or *Log*), *Send to shared folder* at the end of each day. With no internet, *Back up everything* and copy the file
+    off the tablet.
+- **If a browser's data are lost:** open the app again, name it, choose the same shared folder, and tap *Merge from shared folder*. That brings
+  back every date from the files. (Tablet: *Merge backups*, and pick its files.)
+- **Exports and *Back up everything* go to the browser's Downloads folder**, not to the shared folder. *Export GPX* is for other programs; merging does not need it.
 - A red button appears on the map when there is data more than 8 hours old with no backup or export.
 - **Use the website, not `index.html` from the folder.** A page opened from the folder keeps its data separately, and
   Chrome may not keep it. The Log tab says so in red.
@@ -74,7 +81,17 @@ Everything (waypoints, tracks, log entries) is stored in the browser's database 
 ## The laptop (Log tab)
 
 Open https://winter.oceanbight.com in **Chrome or Edge** once online, then click **Log**. It works offline afterwards
-at the same address (install it from the address bar for a separate window). Name the logger when asked.
+at the same address. Give the device its name when asked: it is asked once and remembered (*rename* changes it).
+
+**Not Firefox or Safari:** they cannot save to the shared folder by themselves. Every browser keeps its own maps,
+device name and data, so use the same one each time. To move entries from another browser: *Back up now* there, then *Merge backups* here.
+
+**Install it:** *Options, Install WINTER* (or in Chrome: three-dot menu, *Cast, save, and share, Install page as app*; in Edge:
+three-dot menu, *Apps, Install this site as an app*). It gets its own icon in the Start menu and its own window, and the browser is less likely to clear its
+data or to ask about the folder again. What was already logged in that browser stays.
+
+**Choose the shared folder** when the Log tab asks, at the top. From then on every entry is in two places: the browser's
+database and an ordinary file for that date in the folder.
 
 - **Start** an operation: CTD cast, eDNA, Benthic trawl, Acoustic transect. A card opens with a timer, the station
   (filled with the line being run or the nearest eDNA site/waypoint within 1 km), fields (cast depth, Niskin depths,
@@ -87,6 +104,19 @@ at the same address (install it from the address bar for a separate window). Nam
 - **Export CSV**: every operation, entry, waypoint and track point of the dates chosen under *Show*, in time order, with the
   Alaska date first, UTC and Alaska times, positions, `pos_source`, the transect running at the time, and charted depth at
   the position.
+
+### GPS on the laptop
+
+A laptop has a USB GPS puck or no GPS at all. Both work.
+
+- **With a puck:** *Connect GPS puck*, choose its COM port (a Prolific puck shows as "Prolific USB-to-Serial") and baud
+  rate (4800 is usual). After a restart it reconnects by itself if Chrome still allows the port; if not, connect it
+  again. A COM port can be opened by **one program at a time**: if the EK80 is using the puck, the app cannot.
+  Try each puck on its own laptop before the cruise: Windows 11 refuses some older Prolific chips.
+- **Without one:** entries are timed, and get positions from another device's GPS when the backups are merged. The
+  laptop's own Windows location (a guess from wifi or the internet address) is never recorded.
+
+A timed GPX from another program can be used too: *Add positions from a track (GPX)*.
 
 ## Several surveys: everything is kept by date
 
@@ -103,19 +133,6 @@ cleared between them.
   something of that date is changed later.
 - **A track left recording over midnight** goes on in a new track for the new date. An operation belongs to the date it started.
 - Numbers (CTD 1, CTD 2...) go on from one survey to the next, so no two casts on a device share a number.
-
-### GPS on the laptop
-
-A laptop has a USB GPS puck or no GPS at all. Both work.
-
-- **With a puck:** *Connect GPS puck*, choose its COM port (a Prolific puck shows as "Prolific USB-to-Serial") and baud
-  rate (4800 is usual). After a restart it reconnects by itself if Chrome still allows the port; if not, connect it
-  again. A COM port can be opened by **one program at a time**: if the EK80 is using the puck, the app cannot.
-  Try each puck on its own laptop before the cruise: Windows 11 refuses some older Prolific chips.
-- **Without one:** entries are timed, and get positions from another device's GPS when the backups are merged. The
-  laptop's own Windows location (a guess from wifi or the internet address) is never recorded.
-
-A timed GPX from another program can be used too: *Add positions from a track (GPX)*.
 
 ## Several devices, merged later
 
@@ -198,7 +215,7 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `tools/build_modis.py` | Downloads and builds `data/modis_land.jpg` |
 | `data/plan.gpx` | eDNA sites (generated) |
 | `tools/release.js` | Prepare a release (see above) |
-| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (42 checks in headless Chrome); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
+| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (42 checks in headless Chrome); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
 | `vendor/` | Leaflet 1.9.4 and fonts, so the app needs nothing from other sites |
 
 Opening `index.html` straight from the folder also works for a look (not offline saving); its bathymetry and eDNA sites

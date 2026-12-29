@@ -58,9 +58,9 @@ const files = `(async () => { const d = await navigator.storage.getDirectory(), 
     ok('all dates: every row has its date', every.length > N * 40 && every.every((r) => r.date_alaska === r.ts_alaska.slice(0, 10)), every.length);
     const down = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_down_'));
     await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
-    await b.evaluate("[...document.querySelector('#l-days tbody tr:last-child').querySelectorAll('button')].find(x => x.textContent === 'CSV').click(); true");
-    for (let i = 0; i < 50 && !fs.readdirSync(down).some((f) => f.endsWith('.csv')); i++) await sleep(200);
-    ok('the file is named by its date', /^2026-02-01_winter_log_Tablet_exported_.*\.csv$/.test(fs.readdirSync(down)[0] || ''), fs.readdirSync(down));
+    await b.evaluate("[...document.querySelector('#l-days tbody tr:last-child').querySelectorAll('button')].find(x => x.textContent === 'Export').click(); true");
+    for (let i = 0; i < 50 && !fs.readdirSync(down).some((f) => f.endsWith('.zip')); i++) await sleep(200);
+    ok('the file is named by its date', /^2026-02-01_winter_tables_Tablet_exported_.*\.zip$/.test(fs.readdirSync(down)[0] || ''), fs.readdirSync(down));
     ok('exporting an old date does not count today as saved', (await b.evaluate("APP.setting('csv_exported', '0')")) === '0');
 
     // ---------- shared folder: a file per date ----------
@@ -74,6 +74,27 @@ const files = `(async () => { const d = await navigator.storage.getDirectory(), 
     ok('correcting an old entry rewrites that date alone (and today, still recording)', (await b.evaluate('BACKUP.write()')).filter((d) => d !== today).join() === '2026-02-01');
     ok('nothing changed: nothing written', (await b.evaluate('stopTrack().then(() => BACKUP.write()).then(() => BACKUP.write())')).length === 0);
     ok('all dates marked saved', await b.waitFor("[...document.querySelectorAll('#l-days tbody tr')].every(r => r.children[3].textContent === 'saved')", 6000), await b.evaluate(text('#l-days')));
+
+    // ---------- a cast corrected across midnight takes its samples along ----------
+    await b.evaluate(`(async () => { const op = { id: 'dev1_mid', device_id: 'dev1', logger: 'Tablet', type: 'CTD', n: 9, label: 'CTD 9', code: 'C20260302-0001', station: '', notes: '', fields: {}, start_ts: NAV.akTime('2026-03-02T00:01:00'), end_ts: NAV.akTime('2026-03-02T00:20:00'), lat: null, lon: null, pos_source: '', end_lat: null, end_lon: null };
+      const s = { id: 'dev1_mids', device_id: 'dev1', op_id: op.id, ts: op.start_ts, sample_id: 'C20260302-0001-01', sample_type: 'nutrients', depth_m: '2', replicate: '1', volume_l: '', notes: '' };
+      await DB.put('ops', op); await DB.put('samples', s); LOG._st.ops.push(op); LOG._st.samples.push(s); await setView('2026-03-02'); })().then(() => true)`);
+    await b.evaluate('BACKUP.write().then(() => true)');
+    const held = async () => { const f = await b.evaluate(files); return Object.fromEntries(['2026-03-01', '2026-03-02'].map((d) => { const s = f[`${d}_winter_Tablet_dev1.json`]; return [d, s ? ['ops', 'samples'].map((k) => JSON.parse(s).stores[k].length).join() : 'no file']; })); };
+    const h0 = await held();
+    ok('before: cast and sample in the file of 2 March', h0['2026-03-01'] === 'no file' && h0['2026-03-02'] === '1,1', h0);
+    await b.evaluate("(() => { [...document.querySelectorAll('#l-table tbody tr')].find(r => r.textContent.includes('CTD 9 start')).click(); document.querySelector('#me-ts').value = '2026-03-01T23:59:00'; document.querySelector('#me-save').click(); return true; })()");
+    ok('start moved to 23:59 the day before', await b.waitFor("document.querySelector('#m-entry').classList.contains('hidden') && LOG._st.ops.find(o => o.id === 'dev1_mid').start_ts === NAV.akTime('2026-03-01T23:59:00')", 6000));
+    await b.evaluate('BACKUP.write().then(() => true)');
+    const h1 = await held();
+    ok('after: both in the file of 1 March, neither left in that of 2 March', h1['2026-03-01'] === '1,1' && h1['2026-03-02'] === '0,0', h1);
+    const restored = await b.evaluate(`(async () => { const d = await navigator.storage.getDirectory(), get = async (x) => (await d.getFileHandle(x + '_winter_Tablet_dev1.json')).getFile(), out = [];
+      const keep = [await DB.getAll('ops'), await DB.getAll('samples')];
+      for (const set of [['2026-03-01'], ['2026-03-02'], ['2026-03-02', '2026-03-01']]) { await DB.clear('ops'); await DB.clear('samples'); await BACKUP.merge(await Promise.all(set.map(get)));
+        const o = await DB.getAll('ops'), s = await DB.getAll('samples'); out.push([o.length, s.length, s.every(x => o.some(y => y.id === x.op_id && NAV.akDate(y.start_ts) === '2026-03-01'))].join()); }
+      await DB.clear('ops'); await DB.clear('samples'); await DB.putMany('ops', keep[0]); await DB.putMany('samples', keep[1]); return out; })()`);
+    ok('restored from either file, or both: a sample always has its cast', restored.join(' ') === '1,1,true 0,0,true 1,1,true', restored);
+    await b.evaluate("(async () => { for (const s of ['ops', 'samples']) await DB.del(s, s === 'ops' ? 'dev1_mid' : 'dev1_mids'); LOG._st.ops = LOG._st.ops.filter(o => o.id !== 'dev1_mid'); LOG._st.samples = LOG._st.samples.filter(o => o.id !== 'dev1_mids'); await setView('recent'); await BACKUP.write(); })().then(() => true)");
 
     // ---------- tablet: what has not been sent ----------
     const sent = await b.evaluate(`(async () => { const got = []; Object.defineProperty(navigator, 'share', { value: async ({ files }) => { got.push(files.map(f => f.name)); }, configurable: true });
@@ -94,7 +115,7 @@ const files = `(async () => { const d = await navigator.storage.getDirectory(), 
     ok('the old one is closed at its last point', tr.length === 2 && tr.find((t) => t.id === old[0]).end_ts === old[1] && tr.find((t) => t.id !== old[0]).end_ts === null, tr);
     ok('the first point after midnight is in the new track', (await b.evaluate('DB.pointsOf(APP.state.rec.track.id).then(p => p.length)')) >= 1);
 
-    await b.evaluate("document.querySelector('#l-days').scrollIntoView({ block: 'center' }); true"); await sleep(1800); await b.shot('y1_days.png');
+    await b.evaluate("document.querySelector('#l-more').open = true; document.querySelector('#l-days').scrollIntoView({ block: 'center' }); true"); await sleep(1800); await b.shot('y1_days.png');
     await b.evaluate("document.querySelector('#tabs button[data-tab=nav]').click(); document.querySelector('#b-wpts').click(); document.querySelector('#trk-hidden').scrollIntoView({ block: 'end' }); true"); await sleep(600); await b.shot('y2_tracks.png');
     ok('no JavaScript errors', b.errors.length === 0, b.errors);
   } catch (err) { failed++; console.log('FAIL exception', err.stack); }

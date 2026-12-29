@@ -70,6 +70,7 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     await tab.evaluate("document.querySelector('#me-notes').value = 'captain note'; document.querySelector('#me-save').click(); document.querySelector('#b-mark').click(); document.querySelector('#e-name').value = 'Good anchorage'; document.querySelector('#e-save').click(); true");
     ok('tablet: note with a position, and a waypoint', await tab.waitFor("LOG._st.events.some(e => e.notes === 'captain note' && e.lat !== null) && APP.state.waypoints.length === 1", 8000));
     await tag(lap, 'Ice', 'from laptop 1');
+    await lap.evaluate("(async () => { await DB.put('samples', { id: 'smp1', device_id: APP.state.cfg.device_id, op_id: 'none', ts: Date.now(), n: 1, sample_id: 'S1' }); })().then(() => true)");
     await tag(fast, 'Birds', 'from laptop 2');
     await lap.evaluate("document.querySelector('#l-start .op-CTD').click(); document.querySelector('#l-start .op-CTD').click(); true");   // a double tap
     ok('double tap: two numbered casts, not two of the same', await lap.waitFor("LOG._st.ops.map(o => o.label).sort().join() === 'CTD 1,CTD 2'"), await lap.evaluate('LOG._st.ops.map(o => o.label)'));
@@ -162,9 +163,9 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     const every = await Promise.all(all().map(backup));
     await Promise.all(all().map((b) => merge(b, ...every)));
     const whole = await Promise.all(all().map((b) => b.evaluate(`(async () => { const out = {};
-      for (const s of ['ops', 'events', 'tracks', 'track_points', 'waypoints']) out[s] = (await DB.getAll(s)).map(r => [r.id, r.modified || 0, r.deleted || 0].join()).sort();
+      for (const s of ['ops', 'events', 'tracks', 'track_points', 'waypoints', 'samples']) out[s] = (await DB.getAll(s)).map(r => [r.id, r.modified || 0, r.deleted || 0].join()).sort();
       return JSON.stringify(out); })()`)));
-    ok('merged on all three: identical, complete copies', whole[0] === whole[1] && whole[1] === whole[2] && JSON.parse(whole[0]).events.length === 5, whole.map((w) => w.length));
+    ok('merged on all three: identical, complete copies', whole[0] === whole[1] && whole[1] === whole[2] && JSON.parse(whole[0]).events.length === 5 && JSON.parse(whole[0]).samples.length === 1, whole.map((w) => w.length));
 
     // ---------- automatic backup (a private folder stands in for the chosen one) ----------
     const read = `(async () => { const d = await navigator.storage.getDirectory(), out = []; for await (const [k, h] of d.entries()) out.push([k, JSON.parse(await (await h.getFile()).text()).stores.events.length]); return out; })()`;
@@ -176,8 +177,9 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     ok('a new entry reaches the backup folder by itself', await lap.waitFor(`${read}.then(f => f[0][1] === ${f1[0][1] + 1})`, 30000), [f1, await lap.evaluate(read)]);
     ok('one file per day', (await lap.evaluate(read)).length === 1 && /^\d{4}-\d\d-\d\d_winter_Laptop-1_\w+\.json$/.test(f1[0][0]), f1);
     await lap.evaluate('BACKUP.write().then(() => true)');          // any save already under way
-    await lap.evaluate("BACKUP.newSeries(); DB.put('events', LOG._st.events[0]).then(() => BACKUP.write()).then(() => true)");
-    ok('after clearing the log a new file is started', (await lap.evaluate(read)).length === 2);
+    const wrote = await lap.evaluate("BACKUP.newSeries(); (async () => { const birds = (await DB.getAll('events')).find(e => e.label === 'Birds'); await DB.put('events', { ...birds, deleted: undefined, modified: birds.modified - 1 }); return [await BACKUP.write(), await BACKUP.write(), BACKUP.state(), APP.setting('backup_series'), await BACKUP.days(), BACKUP.marks('folder')]; })()");
+    // the hard case: the entry deleted above, put back with the same modified time
+    ok('after clearing the log a new file is started', (await lap.evaluate(read)).length === 2, [await lap.evaluate(read), wrote]);
 
     // ---------- shared folder: each device drops its file, one tap merges (OneDrive does the copying) ----------
     const names = `(async () => { const d = await navigator.storage.getDirectory(), out = {}; for await (const [k, h] of d.entries()) out[k] = await (await h.getFile()).text(); return out; })()`;
@@ -221,7 +223,7 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     await lap.evaluate("document.querySelector('#second').remove(); document.querySelector('#tabs button[data-tab=log]').click(); true");
     await sleep(800);
     console.log('     Devices table:', await lap.evaluate("[...document.querySelectorAll('#l-devices tbody tr')].map(r => [...r.children].map(c => c.textContent).join(' | '))"));
-    await lap.evaluate("document.querySelector('#l-devices').scrollIntoView({ block: 'center' }); true");
+    await lap.evaluate("document.querySelector('#l-more').open = true; document.querySelector('#l-devices').scrollIntoView({ block: 'center' }); true");
     await sleep(400); await lap.shot('d1_devices.png');
     await fast.evaluate("document.querySelector('#tabs button[data-tab=log]').click(); true"); await sleep(1500); await fast.shot('d2_feeds.png');
     await fast.evaluate("document.querySelector('#tabs button[data-tab=nav]').click(); document.querySelector('#b-options').click(); document.querySelector('#o-clock').scrollIntoView({ block: 'center' }); true"); await sleep(500); await fast.shot('d3_time.png');

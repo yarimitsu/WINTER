@@ -46,6 +46,8 @@ const served = (f) => { const b = fs.readFileSync(path.join(ROOT, f)); return /\
       await b.send('Page.reload', { ignoreCache: true }); await sleep(300);
       ok('forced refresh: chart loads', await b.waitFor('APP.state.chartLoaded', 60000));
       m = maps(); ok('forced refresh: chart not downloaded', !m.includes('data/chart_data.js'), m);
+      await sleep(3000); const late = maps();       // a forced refresh may fetch the small ones, on a busy computer after the chart is up
+      ok('nor afterwards', !late.includes('data/chart_data.js'), late); console.log('     fetched by the forced refresh:', [...m, ...late].join(' ') || 'nothing');
     });
     // a new version of the app in which only the eDNA sites changed
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');

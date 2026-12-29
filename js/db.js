@@ -9,9 +9,9 @@
 
 const DB = (() => {
   const NAME = 'winter';
-  const VERSION = 2;             // 2: track points indexed by device and time
-  const STORES = ['meta', 'waypoints', 'tracks', 'track_points', 'events', 'ops', 'ref_points', 'tags'];
-  const EDITABLE = new Set(['waypoints', 'tracks', 'events', 'ops']);
+  const VERSION = 3;             // 2: track points indexed by device and time; 3: samples
+  const STORES = ['meta', 'waypoints', 'tracks', 'track_points', 'events', 'ops', 'ref_points', 'tags', 'samples'];
+  const EDITABLE = new Set(['waypoints', 'tracks', 'events', 'ops', 'samples']);
   let h = null, opening = null;
   const listeners = [];
   const changed = (store) => { for (const fn of listeners) fn(store); };

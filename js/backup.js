@@ -2,7 +2,7 @@
 // backup files (by hand, or by themselves into a folder), and merging them.
 
 const BACKUP = (() => {
-  const DATA = ['ops', 'events', 'ref_points', 'tracks', 'track_points', 'waypoints', 'tags'];
+  const DATA = ['ops', 'events', 'ref_points', 'tracks', 'track_points', 'waypoints', 'tags', 'samples'];
   const CLOCK_EVERY_MS = 30 * 60000, CLOCK_RETRY_MS = 60000;
   const CLOCK_OK_MS = 1000;                 // smaller than this is within the error of a GPS puck's time
   const SEND_MAX = 10;                      // files Android takes in one share
@@ -101,21 +101,23 @@ const BACKUP = (() => {
   // ---------- days ----------
   // Everything belongs to one Alaska date: an operation to the date it started, the rest to the
   // date it was made. What has changed in a date since it was last saved is told by its mark.
-  const WHEN = { ops: (r) => r.start_ts, events: (r) => r.ts, waypoints: (r) => r.created, tracks: (r) => (r.imported ? null : r.start_ts), ref_points: (r) => r.ts };
+  const WHEN = { ops: (r) => r.start_ts, events: (r) => r.ts, waypoints: (r) => r.created, tracks: (r) => (r.imported ? null : r.start_ts), ref_points: (r) => r.ts, samples: (r, ops) => (ops.get(r.op_id) || { start_ts: r.ts }).start_ts };
+  // A sample goes with its cast, also when the time of the cast is corrected to another date
+  const opsById = async () => new Map((await DB.getAll('ops')).map((o) => [o.id, o]));
   const counted = new Map();                // `device|date` -> points; only for dates that are over
   async function days() {
     const out = new Map(), closed = NAV.addDays(NAV.akDate(Date.now()), -1);
     const day = (date) => { if (!out.has(date)) out.set(date, { date, entries: 0, points: 0, own: 0, hash: 0 }); return out.get(date); };
-    const removed = [];
+    const removed = [], ops = await opsById();
     for (const [s, when] of Object.entries(WHEN)) {
       let lastTs = null, lastDate = null;
       for (const r of await DB.getAll(s)) {
-        const ts = when(r);
+        const ts = when(r, ops);
         if (!Number.isFinite(ts)) continue;
         if (ts !== lastTs) { lastTs = ts; lastDate = NAV.akDate(ts); }
         const d = day(lastDate);
-        d.hash = (Math.imul(d.hash, 31) + ((r.modified || 1) % 2147483647)) | 0;
-        if (!r.deleted && s !== 'tracks' && s !== 'ref_points') d.entries++;
+        d.hash = (Math.imul(d.hash, 31) + ((r.modified || 1) % 2147483647) + (r.deleted ? 1000003 : 0)) | 0;
+        if (!r.deleted && !['tracks', 'ref_points', 'samples'].includes(s)) d.entries++;
         if (r.deleted && s === 'tracks') removed.push([d, r.id]);
       }
     }
@@ -136,7 +138,18 @@ const BACKUP = (() => {
   }
   // Which dates are saved, as {date: mark}: 'folder' (laptops) or 'sent' (tablet)
   const marks = (kind) => { try { return JSON.parse(APP.setting(`days_${kind}`, '{}')); } catch (_) { return {}; } };
-  const setMark = (kind, date, mark) => APP.saveSetting(`days_${kind}`, JSON.stringify({ ...marks(kind), [date]: mark }));
+  const cleared = (kind) => { try { return JSON.parse(APP.setting(`days_cleared_${kind}`, '[]')); } catch (_) { return []; } };
+  function setMark(kind, date, mark) {
+    APP.saveSetting(`days_${kind}`, JSON.stringify({ ...marks(kind), [date]: mark }));
+    if (cleared(kind).includes(date)) APP.saveSetting(`days_cleared_${kind}`, JSON.stringify(cleared(kind).filter((d) => d !== date)));
+  }
+  // The dates to save again. Also one left with nothing, its only entry corrected to another date:
+  // its file would go on holding the entry with the old time. Not those emptied by Clear log.
+  async function unsaved(kind) {
+    const done = marks(kind), list = await days(), here = new Set(list.map((d) => d.date)), gone = cleared(kind);
+    const emptied = Object.keys(done).filter((date) => !here.has(date) && done[date] !== 'empty' && !gone.includes(date));
+    return [...list.filter((d) => d.mark !== done[d.date]), ...emptied.map((date) => ({ date, mark: 'empty' }))];
+  }
 
   // ---------- backup files ----------
   // Everything on this device; or one date, for the shared folder: all the entries of that date
@@ -152,8 +165,8 @@ const BACKUP = (() => {
     const from = NAV.akDayStart(date), to = NAV.akDayStart(NAV.addDays(date, 1)), on = (ts) => ts >= from && ts < to;
     data.stores.tags = await DB.getAll('tags');
     data.stores.track_points = await DB.pointsBetween(from, to, [cfg.device_id]);
-    const used = new Set(data.stores.track_points.map((p) => p.track_id));
-    for (const [s, when] of Object.entries(WHEN)) data.stores[s] = (await DB.getAll(s)).filter((r) => on(when(r)) || (s === 'tracks' && used.has(r.id)));
+    const ops = await opsById(), used = new Set(data.stores.track_points.map((p) => p.track_id));
+    for (const [s, when] of Object.entries(WHEN)) data.stores[s] = (await DB.getAll(s)).filter((r) => on(when(r, ops)) || (s === 'tracks' && used.has(r.id)));
     // the clock checks of that date, and the one before and after it
     data.devices = data.devices.map((d) => {
       const c = d.clock || [], a = c.findIndex((x) => x.at >= from), b = c.findIndex((x) => x.at >= to);
@@ -179,8 +192,8 @@ const BACKUP = (() => {
   // since it was last sent, so a day with no internet goes with the next.
   const canSend = () => !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.txt', { type: 'text/plain' })] });
   async function send(date = null) {
-    const at = Date.now(), done = marks('sent');
-    const todo = (await days()).filter((d) => (date ? d.date === date : d.mark !== done[d.date]));
+    const at = Date.now();
+    const todo = date ? (await days()).filter((d) => d.date === date) : await unsaved('sent');
     if (!todo.length) { APP.say('Everything has been sent already. To send a date again, tap Send beside it in the Log tab.', false, 8000); return; }
     const batch = todo.slice(0, SEND_MAX), files = [];
     for (const d of batch) files.push(new File([JSON.stringify(await build(d.date))], fileName(d.date, 'txt'), { type: 'text/plain' }));
@@ -201,8 +214,7 @@ const BACKUP = (() => {
   function write() {
     if (writing) return writing;
     writing = (async () => {
-      const at = Date.now(), done = marks('folder');
-      const todo = (await days()).filter((d) => d.mark !== done[d.date]);
+      const at = Date.now(), todo = await unsaved('folder');
       for (const d of todo) {
         const text = JSON.stringify(await build(d.date));
         const file = await dir.getFileHandle(fileName(d.date, 'json'), { create: true });
@@ -327,7 +339,10 @@ const BACKUP = (() => {
     tell();
   }
   // Before the log is cleared: keep the file so far and start another
-  function newSeries() { APP.saveSetting('backup_series', `_${NAV.fmtAK(Date.now()).slice(11, 19).replace(/:/g, '')}`); }
+  function newSeries() {
+    for (const kind of ['folder', 'sent']) APP.saveSetting(`days_cleared_${kind}`, JSON.stringify(Object.keys(marks(kind))));
+    APP.saveSetting('backup_series', `_${NAV.fmtAK(Date.now()).slice(11, 19).replace(/:/g, '')}`);
+  }
 
   return { CLOCK_OK_MS, init, devices, nameOf, updateOwn, checkClock, clockTable, days, marks, build, download, canSend, send, chooseFolder, merge, mergeFolder, supported, newSeries, write,
     state: () => ({ dir: dir && dir.name, dirState, error }), onChange: (fn) => listeners.push(fn), _use: use };

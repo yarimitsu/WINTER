@@ -19,6 +19,7 @@ ok('fmtDistance metres', NAV.fmtDistance(120) === '120 m');
 ok('fmtDistance nm', NAV.fmtDistance(1852 * 2.345) === '2.35 nm', NAV.fmtDistance(1852 * 2.345));
 ok('fmtLatLon', NAV.fmtLatLon(60.123456, -152.6) === "60°07.407'N 152°36.000'W", NAV.fmtLatLon(60.123456, -152.6));
 
+ok('akTime reads Alaska time, winter and summer', ['2027-02-10 14:32:05', '2027-07-01 00:00:00'].every((t) => NAV.fmtAK(NAV.akTime(t.replace(' ', 'T'))) === t) && NAV.akTime('2027-02-10T14:32') === Date.parse('2027-02-10T23:32Z') && NAV.akTime('') === null);
 // line following: a line due north from (60,-152) to (60.1,-152)
 const line = [[60, -152], [60.1, -152]];
 let n = NAV.lineNav(60.05, -151.999, line);               // a little east of the line, going north = right

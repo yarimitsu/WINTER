@@ -159,6 +159,13 @@ const NAV = (() => {
     const t = Date.parse(`${date}T08:00Z`);
     return fmtAK(t).slice(0, 10) === date ? t : t + 3600000;
   }
+  // An Alaska date and time as typed, 'YYYY-MM-DDTHH:MM[:SS]' -> ts, or null
+  function akTime(text) {
+    const m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(:\d\d)?/.exec(text || '');
+    if (!m) return null;
+    const want = `${m[1]} ${m[2]}${m[3] || ':00'}`, utc = Date.parse(`${want.replace(' ', 'T')}Z`);
+    return [8, 9].map((h) => utc + h * 3600000).find((ts) => fmtAK(ts) === want) ?? null;
+  }
   const fmtUTC = (ts) => (ts === null || ts === undefined) ? '' : new Date(ts).toISOString().replace('T', ' ').slice(0, 19);
   function fmtDuration(ms) {
     if (!Number.isFinite(ms) || ms < 0) return '-';
@@ -307,11 +314,42 @@ const NAV = (() => {
   };
   const toCSV = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 
+  // A zip file (stored, not compressed) from [[name, text], ...], as a Uint8Array
+  function zip(files, ts = Date.now()) {
+    const table = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c; });
+    const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = table[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    const [Y, M, D, h, m, s] = fmtAK(ts).split(/\D/).map(Number);
+    const time = (h << 11) | (m << 5) | (s >> 1), day = ((Y - 1980) << 9) | (M << 5) | D;
+    const parts = [], central = [];
+    let at = 0;
+    const record = (sig, fields) => {          // fields: [bytes, value]
+      const b = new DataView(new ArrayBuffer(4 + fields.reduce((n, f) => n + f[0], 0)));
+      b.setUint32(0, sig, true);
+      let o = 4;
+      for (const [n, v] of fields) { if (n === 2) b.setUint16(o, v, true); else b.setUint32(o, v, true); o += n; }
+      return new Uint8Array(b.buffer);
+    };
+    for (const [name, text] of files) {
+      const n = new TextEncoder().encode(name), d = new TextEncoder().encode(text);
+      const common = [[2, 20], [2, 0x800], [2, 0], [2, time], [2, day], [4, crc32(d)], [4, d.length], [4, d.length], [2, n.length], [2, 0]];
+      const head = record(0x04034b50, common);
+      parts.push(head, n, d);
+      central.push(record(0x02014b50, [[2, 20], ...common, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), n);
+      at += head.length + n.length + d.length;
+    }
+    const size = central.reduce((t, b) => t + b.length, 0);
+    const all = [...parts, ...central, record(0x06054b50, [[2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, at], [2, 0]])];
+    const out = new Uint8Array(all.reduce((t, b) => t + b.length, 0));
+    let o = 0;
+    for (const b of all) { out.set(b, o); o += b.length; }
+    return out;
+  }
+
   return {
     RAD, M_PER_NM, FT_PER_M, KN_PER_MS, TZ,
     distanceM, bearing, lineNav, endName, fmtDistance, fmtBearing, fmtSpeed, fmtLat, fmtLon, fmtLatLon, parseCoord,
-    fromMeters, fmtDepthValue, fmtDepthRange, fmtAK, fmtAKTime, akDate, addDays, akDayStart, fmtUTC, fmtDuration, interpAt,
-    esc, toGPX, fromGPX, checksumOk, nmeaToDecimal, parseNMEA, toCSV,
+    fromMeters, fmtDepthValue, fmtDepthRange, fmtAK, fmtAKTime, akDate, addDays, akDayStart, akTime, fmtUTC, fmtDuration, interpAt,
+    esc, toGPX, fromGPX, checksumOk, nmeaToDecimal, parseNMEA, toCSV, zip,
   };
 })();
 

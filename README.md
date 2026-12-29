@@ -94,16 +94,73 @@ data or to ask about the folder again. What was already logged in that browser s
 database and an ordinary file for that date in the folder.
 
 - **Start** an operation: CTD cast, eDNA, Benthic trawl, Acoustic transect. A card opens with a timer, the station
-  (filled with the line being run or the nearest eDNA site/waypoint within 1 km), fields (cast depth, Niskin depths,
-  volume, scope, speed, RPM, bottom depth, EK80 file), milestone buttons (*At bottom*, *Bottle fired*, *On bottom*,
+  (filled with the line being run or the nearest eDNA site/waypoint within 1 km), fields (cast depth,
+  scope, speed, RPM, bottom depth, EK80 file), samples, milestone buttons (*At bottom*, *Bottle fired*, *On bottom*,
   *Haul back*, *Off bottom*), *+ Note* and *End*. Several can run at once (a trawl during a transect).
+- **Cast code:** every cast, trawl and transect gets a short code from its start time (Alaska), such as `C20270210-1432` (C CTD, E eDNA, T trawl,
+  A acoustic). **Type it as the Station in the CTD header**: that links the CTD file to the cast.
+- **Samples** (CTD and eDNA casts): tap *+ Samples*, choose the type, type the depths (`2, 10, 45`) and the number of replicates, *Add samples*. One row is made per
+  bottle or filter, with an ID to write on the label (`E20270210-1432-01`), or type over it with your own. Depth, replicate, volume and notes can be
+  edited in the table. An ID used twice turns red.
 - **Quick tags** (Beluga, Birds, Ice, Weather, EK80...) and **+ Note**: the time is taken at the tap, then a box
   opens for notes. *Edit tags* changes the list.
-- Tap any row in the log to edit the station, notes or position (typed as `60 07.25` and `152 36.20 W`, or
+- Tap any row in the log to edit it, also after a cast has ended: its fields, samples, station, notes or position (typed as `60 07.25` and `152 36.20 W`, or
   decimal degrees).
-- **Export CSV**: every operation, entry, waypoint and track point of the dates chosen under *Show*, in time order, with the
-  Alaska date first, UTC and Alaska times, positions, `pos_source`, the transect running at the time, and charted depth at
-  the position.
+- **Tapped late, or forgot to tap End?** Tap the row and correct the **time**. The position becomes the one the track had then, and the time of the
+  tap is kept in the export. A time in the future, or an end before the start, is refused.
+- Everything that is not logging (days, export, merge, devices) is under **Export, merge and settings** at the bottom of the tab.
+- **Export tables**: the dates chosen under *Show* as a zip of related CSV tables (below). **One wide CSV** is a summary in a
+  single table: it lists the samples of a cast, but not each bottle's own depth, replicate, volume and notes. Use the tables for analysis.
+- If something needs checking (a sample ID missing or used twice, a depth that is not a number, a code used on two devices, two transects running at
+  once), the export says so.
+
+### The exported tables
+
+| Table | One row per | Joined by |
+|---|---|---|
+| `events.csv` | thing logged: cast, eDNA, trawl, transect, milestone, tag, note, waypoint | `event_id`; `parent_event_id` and `transect_event_id` point to other events; `device_id` |
+| `measurements.csv` | value (long format): `event_id, variable, seq, value, unit, source` | `event_id` |
+| `samples.csv` | bottle or filter: type, depth, replicate, volume | `sample_id` (the label), `event_id` |
+| `tracks.csv` | track recorded by one device on one date | `track_id`, `device_id` |
+| `track_points.csv` | GPS point | `track_id` |
+| `devices.csv` | tablet or laptop | `device_id` |
+| `data_dictionary.csv` | column or variable, with its unit and meaning | |
+
+Times are corrected for the device's
+clock error; a one-date export takes the entries of that date in the log. Read IDs as text. Join bottles and measurements to `events` separately, not to each other: both
+have many rows per cast. In R:
+
+    f <- "2027-02-10_winter_tables_Laptop-1_exported_2027-02-10_1830.zip"
+    d <- tempfile(); unzip(f, exdir = d)
+    events <- read.csv(file.path(d, "events.csv"), colClasses = c(time_utc = "character"))
+    meas <- read.csv(file.path(d, "measurements.csv"))
+    ctd <- merge(events[events$event_type == "ctd", ], meas[meas$variable == "cast_depth", ], by = "event_id")
+
+### The database: log, CTD profiles and nutrients joined
+
+    python tools/build_database.py FOLDER
+
+Use a folder **outside this repository**, which is public. The first run makes the subfolders:
+
+- `log/`: one zip from *Export tables* (*Show: All dates*, on a device where everything has been merged).
+- `ctd/`: Sea-Bird `.cnv` files after Derive and Bin Average, one row per depth bin.
+- `nutrients/`: lab results as `.csv` with a `sample_id` column and `PO4, SiOH4, NO3, NO2, NH4` (or long: `sample_id, analyte, value, unit`).
+
+It makes `winter.sqlite` and the same tables as CSV in `tables/`:
+
+    events ──< measurements
+       ├──< ctd_files ──< ctd_data       one row per depth bin of each cast
+       └──< samples ──< nutrients        one row per nutrient of each sample
+
+The database refuses a row whose cast or sample does not exist. What does not match is not loaded and is listed in `problems.txt`, with the
+casts that have no CTD file yet. A CTD file with no cast code is matched by time (one logged CTD cast within 15 minutes), and listed to be checked.
+The database is made again from the inputs each time: correct the inputs, not the database. The views `ctd_profiles` and `nutrients_by_station`
+have the station, time and position joined on. In R, with no extra packages:
+
+    events <- read.csv("tables/events.csv"); ctd <- read.csv("tables/ctd_data.csv")
+    profiles <- merge(ctd, events[, c("event_id", "station", "time_utc", "latitude", "longitude")], by = "event_id")
+
+New kinds of lab results keyed by sample (eDNA detections, for example) join the same way as nutrients.
 
 ### GPS on the laptop
 
@@ -126,10 +183,10 @@ cleared between them.
 - **Show** (Log tab, and *Waypoints, Tracks*) chooses the dates on the map, in the log and in the exports: the last 14 days,
   all dates, or one date. It goes back to the last 14 days when the app restarts or something new is recorded. Waypoints
   always stay on the map.
-- **Days** (Log tab) lists every date with its entries, track points, and whether it is in the shared folder. *CSV* saves that
+- **Days** (Log tab) lists every date with its entries, track points, and whether it is in the shared folder. *Export* saves that
   date alone; on the tablet *Send* sends it again.
 - **Files are named by date**, e.g. `2027-02-10_winter_Tablet_1a2b3c4d.json` in the shared folder (one per device per
-  date, holding only that date) and `2027-02-10_winter_log_Tablet_exported_2027-02-10_1830.csv`. A finished date's file is written again only if
+  date, holding only that date) and `2027-02-10_winter_tables_Tablet_exported_2027-02-10_1830.zip`. A finished date's file is written again only if
   something of that date is changed later.
 - **A track left recording over midnight** goes on in a new track for the new date. An operation belongs to the date it started.
 - Numbers (CTD 1, CTD 2...) go on from one survey to the next, so no two casts on a device share a number.
@@ -152,7 +209,7 @@ device has opened the website online before the cruise.
    - *Tablet*: *Waypoints, Send to shared folder*, then pick OneDrive and the folder. It sends a file for every date
      not sent yet, so a day with no internet goes with the next. It needs internet.
 4. **To merge:** when OneDrive has caught up, *Merge from shared folder* on a laptop. It takes the other devices' files that
-   are new since last time. Then *Export CSV*.
+   are new since last time. Then *Export tables*.
 
 Setting up the folder: make one OneDrive folder, share it with each account used, and have it sync on both laptops. In
 File Explorer right-click it and choose *Always keep on this device*. Google Drive for desktop works the same way.
@@ -214,8 +271,9 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `data/modis_land.jpg` | Satellite picture on land: NASA MODIS Terra, 11 March 2023 (generated) |
 | `tools/build_modis.py` | Downloads and builds `data/modis_land.jpg` |
 | `data/plan.gpx` | eDNA sites (generated) |
+| `tools/build_database.py` | Joins the exported log, CTD files and nutrients into a SQLite database |
 | `tools/release.js` | Prepare a release (see above) |
-| `tests/` | `node tests/test_nav.js` (48 checks); `node tests/test_browser.js [SHOT_DIR]` (42 checks in headless Chrome); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
+| `tests/` | `node tests/test_nav.js` (49 checks); `node tests/test_browser.js [SHOT_DIR]` (66 checks in headless Chrome; needs Python for the export and database); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
 | `vendor/` | Leaflet 1.9.4 and fonts, so the app needs nothing from other sites |
 
 Opening `index.html` straight from the folder also works for a look (not offline saving); its bathymetry and eDNA sites

@@ -767,7 +767,7 @@ async function showExportState() {
   const full = Number(setting('backed_up', '0'));             // a backup holds everything; a GPX only waypoints and tracks
   const last = Math.max(full, Number(setting('exported', '0'))), lastLog = Math.max(full, Number(setting('csv_exported', '0')));
   let oldest = Infinity, oldestLog = Infinity;
-  for (const e of [...await DB.getLive('ops'), ...await DB.getLive('events')]) {
+  for (const e of [...await DB.getLive('ops'), ...await DB.getLive('events'), ...await DB.getLive('samples')]) {
     const at = e.modified || e.ts || e.start_ts;
     if (e.device_id === state.cfg.device_id && at > lastLog) oldestLog = Math.min(oldestLog, at);
   }
@@ -1047,7 +1047,10 @@ async function init() {
     await BACKUP.init(state.cfg);
     await refreshWaypoints();
     let puck = null;
-    try { puck = JSON.parse(setting('puck', 'null')); } catch (_) { /* none */ }
+    // In the database, not in a setting: Chrome writes settings to disk late, and a crash can lose them
+    const saved = await DB.get('meta', 'puck');
+    if (saved) puck = saved.port;
+    else try { puck = JSON.parse(setting('puck', 'null')); } catch (_) { /* none */ }      // from an earlier version
     await GPS.reopen(puck).catch((err) => console.error(err));
     await resumeTrack();
     await refreshTracks();

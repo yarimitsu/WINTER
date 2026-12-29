@@ -3,3 +3,4 @@ node_modules/
 Thumbs.db
 /_status.md
 /data/local_files.js
+__pycache__/

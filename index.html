@@ -191,7 +191,7 @@
       <button id="l-gps">Connect GPS puck</button>
       <button id="l-track" aria-pressed="false">Track</button>
     </div>
-    <div id="l-gpsline" class="hint">Position: none. Entries are still timed; see "Positions" below.</div>
+    <div id="l-gpsline" class="hint">Position: none. Entries are still timed; a position can be added later.</div>
   </div>
 
   <div class="lp-sec">
@@ -213,20 +213,25 @@
   </div>
 
   <div class="lp-sec">
+    <button id="l-send" class="primary hidden">Send to shared folder</button>
+    <details id="l-more"><summary>Export, merge and settings</summary>
     <div class="lab">Days <span class="muted">(everything is kept by Alaska date)</span></div>
     <div class="tablewrap" id="l-days-wrap"><table id="l-days"><thead><tr><th>Date</th><th>Entries</th><th>Track points</th><th>Shared folder</th><th></th></tr></thead><tbody></tbody></table></div>
     <div class="lab">Files</div>
     <div class="lp-row">
-      <button id="l-csv" class="primary">Export CSV</button>
+      <button id="l-tables" class="primary">Export tables</button>
+      <button id="l-csv">One wide CSV</button>
       <button id="l-feedcsv">Positions by GPS (CSV)</button>
       <button id="l-json">Back up now</button>
       <button id="l-json-in">Merge backups</button>
     </div>
     <div class="lab">Shared folder <span class="muted">(OneDrive, on every device)</span></div>
-    <div class="lp-row"><button id="l-folder">Choose shared folder</button><button id="l-merge-folder" class="hidden">Merge from shared folder</button><button id="l-send" class="primary hidden">Send to shared folder</button></div>
+    <div class="lp-row"><button id="l-folder">Choose shared folder</button><button id="l-merge-folder" class="hidden">Merge from shared folder</button></div>
     <p class="hint" id="l-backup-info"></p>
-    <p class="hint"><b>Export CSV</b> saves the dates chosen under <i>Show</i>: every entry, operation, waypoint and track point, in
-      time order, with the date in the first column and in the file's name. <b>CSV</b> beside a date saves that date alone. The shared folder gets one
+    <p class="hint"><b>Export tables</b> saves the dates chosen under <i>Show</i> as one zip of related CSV tables: events,
+      measurements (one row per value), samples, tracks, track points, devices, and a data dictionary. <b>Export</b> beside a date saves that date
+      alone. <b>One wide CSV</b> is a summary in a single table: it lists the samples of a cast but not the depth, replicate, volume and notes of
+      each bottle. Use the tables for analysis. The shared folder gets one
       file per device per date. <b>Positions by GPS</b> lists, for every entry, what each device's GPS said at
       that moment and how far apart they were. A backup is the complete copy, for safety and for merging: back up each device, then <b>Merge backups</b>
       on one of them and pick all the files. Merging adds what is new and keeps the latest edit of each entry, so it can be
@@ -240,6 +245,7 @@
       another merged device's track, else from a GPX imported here. The <i>pos_source</i> column says which.</p>
     <div class="lp-row"><button id="l-clear" class="danger">Clear all log data</button></div>
     <p class="hint">There is no need to clear anything between surveys: each date stays separate.</p>
+    </details>
   </div>
   <input id="l-json-file" type="file" accept="application/json,.json,text/plain,.txt" multiple hidden>
   <input id="l-ref-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" hidden>
@@ -250,8 +256,10 @@
   <div class="modal-box">
     <h2 id="me-title">Entry</h2>
     <p class="hint" id="me-time"></p>
+    <label>Time (Alaska) <input id="me-ts" type="datetime-local" step="1"></label>
     <label>Station / ID <input id="me-station" type="text" list="dl-stations" autocomplete="off"></label>
     <label>Notes <textarea id="me-notes" rows="4"></textarea></label>
+    <div id="me-op"></div>
     <div class="two">
       <label>Latitude <input id="me-lat" type="text" autocomplete="off" placeholder="60 07.25"></label>
       <label>Longitude <input id="me-lon" type="text" autocomplete="off" placeholder="152 36.20 W"></label>

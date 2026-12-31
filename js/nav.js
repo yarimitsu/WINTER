@@ -314,10 +314,11 @@ const NAV = (() => {
   };
   const toCSV = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 
+  const CRC = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c; });
+  const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+
   // A zip file (stored, not compressed) from [[name, text], ...], as a Uint8Array
   function zip(files, ts = Date.now()) {
-    const table = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c; });
-    const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = table[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
     const [Y, M, D, h, m, s] = fmtAK(ts).split(/\D/).map(Number);
     const time = (h << 11) | (m << 5) | (s >> 1), day = ((Y - 1980) << 9) | (M << 5) | D;
     const parts = [], central = [];
@@ -345,11 +346,31 @@ const NAV = (() => {
     return out;
   }
 
+  // The text of one file in a zip made by zip(); null if there is none of that name. A zip that was
+  // cut short has lost its list of files, which is at the end: that, or a changed byte, throws.
+  function unzip(b, name) {
+    const v = new DataView(b.buffer, b.byteOffset, b.length), end = b.length - 22;
+    if (end < 0 || v.getUint32(end, true) !== 0x06054b50) throw new Error('not a complete zip file');
+    let p = v.getUint32(end + 16, true);
+    for (let i = v.getUint16(end + 10, true); i > 0; i--) {
+      const n = v.getUint16(p + 28, true);
+      if (v.getUint32(p, true) !== 0x02014b50) throw new Error('damaged zip file');
+      if (new TextDecoder().decode(b.subarray(p + 46, p + 46 + n)) === name) {
+        const at = v.getUint32(p + 42, true), from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
+        const d = b.subarray(from, from + v.getUint32(p + 20, true));
+        if (v.getUint16(p + 10, true) !== 0 || crc32(d) !== v.getUint32(p + 16, true)) throw new Error('damaged zip file');
+        return new TextDecoder().decode(d);
+      }
+      p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    return null;
+  }
+
   return {
     RAD, M_PER_NM, FT_PER_M, KN_PER_MS, TZ,
     distanceM, bearing, lineNav, endName, fmtDistance, fmtBearing, fmtSpeed, fmtLat, fmtLon, fmtLatLon, parseCoord,
     fromMeters, fmtDepthValue, fmtDepthRange, fmtAK, fmtAKTime, akDate, addDays, akDayStart, akTime, fmtUTC, fmtDuration, interpAt,
-    esc, toGPX, fromGPX, checksumOk, nmeaToDecimal, parseNMEA, toCSV, zip,
+    esc, toGPX, fromGPX, checksumOk, nmeaToDecimal, parseNMEA, toCSV, zip, unzip,
   };
 })();
 

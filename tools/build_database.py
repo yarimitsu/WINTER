@@ -4,8 +4,8 @@
 
 FOLDER (kept outside this repository, which is published) holds the inputs; the first run makes the
 subfolders:
-    log/        one zip from the app: Log tab, Show: All dates, Export tables, on a device where
-                everything has been merged
+    log/        one backup zip from the app: Log tab, Backup, on a device where everything has
+                been merged
     ctd/        Sea-Bird .cnv files, after Derive and Bin Average (one row per depth bin)
     nutrients/  lab results as .csv: a sample_id column and one column per nutrient
                 (PO4, SiOH4, NO3, NO2, NH4), or long: sample_id, analyte, value, unit
@@ -145,17 +145,17 @@ def check_samples(head, rows, codes, problems):
                 problems.append(f"Sample {name} ({cast}): {c} \"{r[at[c]]}\" is not a possible value, left blank")
                 r[at[c]] = None
     if stop:
-        sys.exit("Correct these in the app (tap the cast in the log) and export again:\n  " + "\n  ".join(stop))
+        sys.exit("Correct these in the app (tap the cast in the log) and tap Backup again:\n  " + "\n  ".join(stop))
 
 
 def load_log(db, folder, problems):
     zips = sorted(folder.glob("*.zip"))
     if len(zips) != 1:
-        sys.exit(f"{folder} should hold exactly one zip, and has {len(zips)}. In the app: Log tab, Show: All dates, Export tables. Keep only the newest there.")
+        sys.exit(f"{folder} should hold exactly one zip, and has {len(zips)}. In the app: Log tab, Backup. Keep only the newest there.")
     with zipfile.ZipFile(zips[0]) as z:
         have = {n[:-4] for n in z.namelist()}
         if not set(LOG_TABLES) <= have:
-            sys.exit(f"{zips[0].name} is not a full tables export (missing: {', '.join(sorted(set(LOG_TABLES) - have))}). Export it again with the current app.")
+            sys.exit(f"{zips[0].name} is not a full backup (missing: {', '.join(sorted(set(LOG_TABLES) - have))}). Make it again with the current app.")
         for t in LOG_TABLES:
             rows = list(csv.reader(io.TextIOWrapper(z.open(f"{t}.csv"), "utf-8-sig", newline="")))
             head, rows = rows[0], [[x if x != "" else None for x in r] for r in rows[1:]]

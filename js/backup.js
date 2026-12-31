@@ -1,10 +1,11 @@
 // backup.js - what joins several devices: who each device is, how far its clock is off,
-// backup files (by hand, or by themselves into a folder), and merging them.
+// backup files (the Backup button, or by themselves into a folder), and merging them.
 
 const BACKUP = (() => {
   const DATA = ['ops', 'events', 'ref_points', 'tracks', 'track_points', 'waypoints', 'tags', 'samples'];
   const CLOCK_EVERY_MS = 30 * 60000, CLOCK_RETRY_MS = 60000;
   const CLOCK_OK_MS = 1000;                 // smaller than this is within the error of a GPS puck's time
+  const COMPLETE = 'winter_backup.json';    // in a backup zip: everything, for merging
   const SEND_MAX = 10;                      // files Android takes in one share
   const SOON_MS = 20000, TRACK_MS = 5 * 60000;     // a new entry is in the folder within 20 s, track points within 5 min
 
@@ -176,15 +177,59 @@ const BACKUP = (() => {
   }
   const fileName = (date, ext) => `${date}_winter_${safe(cfg.device_label || 'device')}_${cfg.device_id}${APP.setting('backup_series', '')}.${ext}`;
   const safe = (s) => String(s).replace(/\W+/g, '-');
-  const saved = (at) => { APP.saveSetting('backed_up', String(at)); APP.showExportState(); tell(); };
+  const saved = (at) => { APP.saveSetting('backed_up', String(at)); APP.showLastBackup(); tell(); };
 
-  async function download() {
-    const at = Date.now(), data = await build();
-    const name = `winter_backup_${safe(data.logger)}_${APP.stamp()}.json`;
-    APP.download(name, JSON.stringify(data), 'application/json');
-    saved(at);
-    APP.say(`Backup of everything saved to Downloads: ${name}`, false, 6000);
-    return name;
+  // The Backup button: one zip with everything on this device, whatever dates are shown. The tables
+  // (CSV) are for analysis, the GPX for other programs, and the complete copy for merging. That one
+  // matters most, so a fault in making the others is reported but does not stop it.
+  async function makeZip() {
+    const at = Date.now(), data = await build(), files = [], wrong = [];
+    try { const t = await LOG.buildTables(); files.push(...t.files); wrong.push(...t.check); } catch (err) { console.error(err); wrong.push(`the tables could not be made (${err.message})`); }
+    try { files.push(['waypoints_tracks.gpx', await APP.buildGPX()]); } catch (err) { console.error(err); wrong.push(`the GPX could not be made (${err.message})`); }
+    files.push([COMPLETE, JSON.stringify(data)]);
+    return { at, bytes: NAV.zip(files), logger: data.logger, wrong };
+  }
+  function report(where, wrong) {
+    if (wrong.length) APP.say(`${where}. To check: ${wrong.join('; ')}. Tap an entry in the log to correct it, then tap Backup again.`, true, 20000);
+    else APP.say(where, false, 8000);
+  }
+  const notReady = () => { if (LOG._st.ready) return false; APP.say('Still opening. Try again in a moment.', true); return true; };
+
+  // To Downloads: the Backup button below the map, and any device with no shared folder
+  async function download(problem = '') {
+    if (notReady()) return null;
+    APP.say('Making the backup\u2026', false, 60000);
+    try {
+      const z = await makeZip(), name = `winter_backup_${safe(z.logger)}_${APP.stamp()}.zip`;
+      APP.download(name, z.bytes, 'application/zip');
+      saved(z.at);
+      if (problem) APP.say(`${problem} Backup saved to Downloads instead: ${name}`, true, 20000);
+      else report(`Backup saved to Downloads: ${name}`, z.wrong);
+      return name;
+    } catch (err) { APP.say(`Backup FAILED: ${err.message}. Everything is still saved on this device.`, true, 20000); throw err; }
+  }
+
+  // The Backup button of the Log tab: into the shared folder where one was chosen on this device, else
+  // to Downloads. The zip there is replaced each time, one per device. Merging does not read it (its name
+  // is not one mergeFolder takes): the files per date, brought up to date first, hold the same.
+  async function save() {
+    if (!dir) return download();
+    if (notReady()) return null;
+    try {
+      if ((await permission(true)) !== 'granted') throw new Error('the browser was not allowed to use it');     // first, while the tap still counts
+      dirState = 'on';
+      APP.say('Making the backup\u2026', false, 60000);
+      if (writing) await writing;
+      if (!(await write())) throw new Error(error || 'it could not be written');
+      const z = await makeZip(), name = `winter_everything_${safe(z.logger)}_${cfg.device_id}${APP.setting('backup_series', '')}.zip`;
+      await put(name, z.bytes, z.bytes.length);
+      saved(z.at);
+      report(`Backup saved to the folder "${dir.name}": ${name}`, z.wrong);
+      return name;
+    } catch (err) {
+      console.warn(err);
+      return download(`The folder "${dir.name}" could not be used: ${err.message}.`);
+    }
   }
 
   // Tablet: hand files to another app (OneDrive, Drive, email), one per date. Android passes on
@@ -198,7 +243,7 @@ const BACKUP = (() => {
     const batch = todo.slice(0, SEND_MAX), files = [];
     for (const d of batch) files.push(new File([JSON.stringify(await build(d.date))], fileName(d.date, 'txt'), { type: 'text/plain' }));
     try { await navigator.share({ files, title: batch.length === 1 ? files[0].name : `WINTER, ${batch.length} days` }); } catch (err) {
-      if (err.name !== 'AbortError') APP.say(`Could not send: ${err.message}. Use Back up everything instead.`, true, 8000);
+      if (err.name !== 'AbortError') APP.say(`Could not send: ${err.message}. Use Backup instead.`, true, 8000);
       return;
     }
     for (const d of batch) setMark('sent', d.date, d.mark);
@@ -211,17 +256,20 @@ const BACKUP = (() => {
   // Into the folder: one file per device per date. A date's file is written again only when
   // something of that date has changed, so finished days and earlier surveys are left alone. The
   // browser writes to a temporary file and swaps it in on close(), so a crash cannot leave half a file.
+  async function put(name, what, size) {
+    const file = await dir.getFileHandle(name, { create: true });
+    const w = await file.createWritable();
+    await w.write(what);
+    await w.close();
+    if ((await file.getFile()).size < size) throw new Error('the file is incomplete');
+  }
   function write() {
     if (writing) return writing;
     writing = (async () => {
       const at = Date.now(), todo = await unsaved('folder');
       for (const d of todo) {
         const text = JSON.stringify(await build(d.date));
-        const file = await dir.getFileHandle(fileName(d.date, 'json'), { create: true });
-        const w = await file.createWritable();
-        await w.write(text);
-        await w.close();
-        if ((await file.getFile()).size < text.length) throw new Error('the file is incomplete');
+        await put(fileName(d.date, 'json'), text, text.length);
         setMark('folder', d.date, d.mark);
       }
       dirState = 'on'; error = '';
@@ -261,7 +309,7 @@ const BACKUP = (() => {
         dirState = 'on';
         await write();
       } else await use(await window.showDirectoryPicker({ id: 'winter-backup', mode: 'readwrite' }));
-      if (dirState === 'on') APP.say(`Backing up by itself to the folder "${dir.name}".`, false, 6000);
+      if (dirState === 'on') APP.say(`This device now saves to the folder "${dir.name}".`, false, 6000);
     } catch (err) { if (err.name !== 'AbortError') APP.say(`That folder cannot be used: ${err.message}`, true, 8000); }
     tell();
   }
@@ -275,7 +323,7 @@ const BACKUP = (() => {
     try { seen = JSON.parse(APP.setting('merged_files', '{}')); } catch (_) { /* none */ }
     const total = { added: 0, updated: 0, from: [], skipped: [] };
     for await (const [name, h] of dir.entries()) {
-      if (h.kind !== 'file' || !/^(\d{4}-\d\d-\d\d_)?winter_.*\.(json|txt)$/.test(name) || name.includes(`_${cfg.device_id}`)) continue;
+      if (h.kind !== 'file' || !/^(\d{4}-\d\d-\d\d_)?winter_.*\.(json|txt)$|^winter_backup_.*\.zip$/.test(name) || name.includes(`_${cfg.device_id}`)) continue;
       try {
         const file = await h.getFile(), mark = `${file.size}|${file.lastModified}`;
         if (seen[name] === mark) continue;
@@ -289,13 +337,18 @@ const BACKUP = (() => {
     return total;
   }
 
+  // A backup is a zip with the complete copy in it; the files of the shared folder are that copy itself
+  async function textOf(file) {
+    const b = new Uint8Array(await file.arrayBuffer());
+    return b[0] === 0x50 && b[1] === 0x4B ? NAV.unzip(b, COMPLETE) : new TextDecoder().decode(b);
+  }
   async function merge(files) {
     const total = { added: 0, updated: 0, from: [] };
     // Read every file before changing anything: one cut short (a USB stick pulled out early) stops the whole merge
     const read = [];
     for (const file of files) {
       let data;
-      try { data = JSON.parse(await file.text()); } catch (_) { throw new Error(`${file.name} is damaged or incomplete (${file.size} bytes). Copy it again`); }
+      try { data = JSON.parse(await textOf(file)); } catch (_) { throw new Error(`${file.name} is damaged or incomplete (${file.size} bytes). Copy it again`); }
       if (!data || data.app !== 'WINTER' || !data.stores) throw new Error(`${file.name} is not a WINTER backup file`);
       read.push([file, data]);
     }
@@ -344,6 +397,6 @@ const BACKUP = (() => {
     APP.saveSetting('backup_series', `_${NAV.fmtAK(Date.now()).slice(11, 19).replace(/:/g, '')}`);
   }
 
-  return { CLOCK_OK_MS, init, devices, nameOf, updateOwn, checkClock, clockTable, days, marks, build, download, canSend, send, chooseFolder, merge, mergeFolder, supported, newSeries, write,
+  return { CLOCK_OK_MS, init, devices, nameOf, updateOwn, checkClock, clockTable, days, marks, build, download, save, canSend, send, chooseFolder, merge, mergeFolder, supported, newSeries, write,
     state: () => ({ dir: dir && dir.name, dirState, error }), onChange: (fn) => listeners.push(fn), _use: use };
 })();

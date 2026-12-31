@@ -51,17 +51,21 @@ const files = `(async () => { const d = await navigator.storage.getDirectory(), 
     await b.evaluate('startTrack().then(() => true)');
     for (let i = 0; i < 2; i++) { await b.gps(60.05 + i * 0.0004, -152.40); await sleep(5400); }
 
-    // ---------- exports by date ----------
-    const one = parse(await b.evaluate("LOG.buildCSV({ from: NAV.akDayStart('2026-02-01'), to: NAV.akDayStart('2026-02-02') }).then(r => r.csv)"));
-    ok('one date in the CSV: all of it and nothing else', one.length === 2 * N + 2 && one.every((r) => r.date_alaska === '2026-02-01' && r.ts_alaska.startsWith('2026-02-01')), one.length);
-    const every = parse(await b.evaluate('LOG.buildCSV().then(r => r.csv)'));
-    ok('all dates: every row has its date', every.length > N * 40 && every.every((r) => r.date_alaska === r.ts_alaska.slice(0, 10)), every.length);
+    // ---------- the tables, by date ----------
+    const tables = async (r) => { const f = Object.fromEntries(await b.evaluate(`LOG.buildTables(${r}).then(r => r.files.filter(f => ['events.csv', 'track_points.csv'].includes(f[0])))`)); return [parse(f['events.csv']), parse(f['track_points.csv'])]; };
+    const [e1, p1] = await tables("{ from: NAV.akDayStart('2026-02-01'), to: NAV.akDayStart('2026-02-02') }");
+    ok('one date in the tables: all of it and nothing else', e1.length === 2 && p1.length === 2 * N && e1.every((r) => r.date_alaska === '2026-02-01' && r.time_alaska.startsWith('2026-02-01')), [e1.length, p1.length]);
+    const [e2, p2] = await tables('');
+    ok('all dates: every entry has its date', p2.length > N * 40 && e2.length === 3 && e2.every((r) => r.date_alaska === r.time_alaska.slice(0, 10)), [e2.length, p2.length]);
     const down = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_down_'));
     await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
-    await b.evaluate("[...document.querySelector('#l-days tbody tr:last-child').querySelectorAll('button')].find(x => x.textContent === 'Export').click(); true");
-    for (let i = 0; i < 50 && !fs.readdirSync(down).some((f) => f.endsWith('.zip')); i++) await sleep(200);
-    ok('the file is named by its date', /^2026-02-01_winter_tables_Tablet_exported_.*\.zip$/.test(fs.readdirSync(down)[0] || ''), fs.readdirSync(down));
-    ok('exporting an old date does not count today as saved', (await b.evaluate("APP.setting('csv_exported', '0')")) === '0');
+    const t0 = Date.now(); await b.evaluate(click('#l-backup'));
+    for (let i = 0; i < 100 && !fs.readdirSync(down).some((f) => f.endsWith('.zip') && fs.statSync(path.join(down, f)).size); i++) await sleep(200);
+    const zipName = fs.readdirSync(down)[0] || ''; await sleep(500);
+    const zipBytes = zipName ? fs.readFileSync(path.join(down, zipName)) : Buffer.alloc(0), full = JSON.parse(NAV.unzip(zipBytes, 'winter_backup.json'));
+    console.log(`     backup of ${full.stores.track_points.length} track points: ${(zipBytes.length / 1e6).toFixed(0)} MB, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    ok('a backup has every date, also those not shown', /^winter_backup_Tablet_.*\.zip$/.test(zipName) && (await b.evaluate('APP.state.view')) === 'recent' && full.stores.track_points.length > N * 40 && full.stores.events.length === 3 && (NAV.unzip(zipBytes, 'waypoints_tracks.gpx').match(/<trkpt/g) || []).length > N * 40, zipName);
+    ok('no per-date export buttons', !(await b.evaluate("[...document.querySelectorAll('#l-days button')].some(x => x.textContent === 'Export')")));
 
     // ---------- shared folder: a file per date ----------
     await b.evaluate('navigator.storage.getDirectory().then(d => BACKUP._use(d)).then(() => true)');

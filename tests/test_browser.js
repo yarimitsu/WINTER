@@ -190,8 +190,7 @@ if (require.main === module) (async () => {
     ok('old track has an end time', await b.evaluate(`DB.get('tracks', '${recId}').then(t => t.end_ts > 0)`));
     await b.evaluate(click('#b-track'));
     await b.waitFor('!APP.isRecording()');
-    ok('export reminder for old unexported data', await b.waitFor("!document.querySelector('#map-state').classList.contains('hidden') && document.querySelector('#map-state').textContent.includes('Export')", 5000),
-      await b.evaluate("[APP.state.exportDue, APP.setting('exported','0'), APP.state.tracks.map(t => [t.imported, t.first && (Date.now() - t.first.ts) / 3600000, t.last && (Date.now()-t.last.ts)/3600000])]"));
+    ok('Waypoints says there is no backup yet', (await b.evaluate(text('#s-last'))) === 'No backup yet.', await b.evaluate(text('#s-last')));
 
     // ---------- laptop: the Log tab (still offline) ----------
     await b.evaluate(click('#tabs button[data-tab=log]'));
@@ -271,13 +270,18 @@ if (require.main === module) (async () => {
     await b.evaluate("(async () => { const o = LOG._st.ops.find(o => o.label === 'CTD 1'); o.fields.sample_ids = 'E06-1, E06-2; \"odd, one\"'; o.notes = 'two lines,\\nand a \"quote\"'; await DB.put('ops', o); })().then(() => true)");
     const down = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_tables_'));
     await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
-    await b.evaluate(click('#l-tables'));
+    await b.evaluate(click('#l-backup'));
     const zips = () => fs.readdirSync(down).filter((f) => f.endsWith('.zip') && fs.statSync(path.join(down, f)).size);
     for (let i = 0; i < 50 && !zips().length; i++) await sleep(200);
     const py = `import zipfile,csv,io,json,sys
 z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
-print(json.dumps({n[:-4]:list(csv.DictReader(io.StringIO(z.read(n).decode('utf-8'),newline=''))) for n in z.namelist()}))`;
+print(json.dumps({n[:-4]:list(csv.DictReader(io.StringIO(z.read(n).decode('utf-8'),newline=''))) for n in z.namelist() if n.endswith('.csv')}|{'names':z.namelist(),'gpx':z.read('waypoints_tracks.gpx').decode('utf-8'),'full':json.loads(z.read('winter_backup.json'))}))`;
     const T = JSON.parse(require('child_process').execFileSync('python', ['-c', py, path.join(down, zips()[0])], { maxBuffer: 1e9 }).toString());
+    const inZip = { names: T.names, gpx: T.gpx, full: T.full }; for (const k of Object.keys(inZip)) delete T[k];
+    ok('one Backup button: tables, GPX and the complete copy in one zip', inZip.names.join() === 'devices.csv,events.csv,measurements.csv,samples.csv,tracks.csv,track_points.csv,data_dictionary.csv,waypoints_tracks.gpx,winter_backup.json' && /^winter_backup_.*\.zip$/.test(zips()[0]), [inZip.names, zips()]);
+    const inDb = await b.evaluate("(async () => [(await DB.getAll('track_points')).length, (await DB.getAll('events')).length, (await DB.getLive('waypoints')).map(w => w.name)])()");
+    ok('the complete copy and the GPX hold everything', inZip.full.app === 'WINTER' && inZip.full.stores.track_points.length === inDb[0] && inZip.full.stores.events.length === inDb[1] && inDb[2].length > 0 && inDb[2].every((n) => inZip.gpx.includes(`<name>${n}</name>`)) && inZip.gpx.includes('<trkpt'), inDb);
+    ok('and the time of the backup is shown', (await b.evaluate(text('#s-last'))).startsWith('Last backup'));
     const cast = T.events.find((r) => r.label === 'CTD 1'), of = (v) => T.measurements.filter((r) => r.event_id === cast.event_id && r.variable === v).map((r) => r.value);
     ok('tables: the zip opens, with seven tables', Object.keys(T).join() === 'devices,events,measurements,samples,tracks,track_points,data_dictionary', Object.keys(T));
     ok('measurements are long, lists split', of('cast_depth').join() === '45' && of('sample_id').length === 4 && of('charted_depth_min').length === 1, T.measurements);
@@ -299,7 +303,7 @@ print(json.dumps({n[:-4]:list(csv.DictReader(io.StringIO(z.read(n).decode('utf-8
         out.push({ on: ['under B', 'either', 'only A'].map(id => rows.find(x => x[0] === id)[h.indexOf('transect_event_id')]).join('|'), check: r.check.join('; '), seq: r.files.find(f => f[0] === 'measurements.csv')[1].split('\\r\\n').filter(l => /,(10|30),m,entered/.test(l)).map(l => l.split(',').slice(2, 4).join('=')).join() }); }
       [st.ops, st.events, st.samples] = keep; return out; })()`);
     ok('two transects at once: the one it was logged under, or none, in either order', links.every((x) => x.on === 'B||A' && /1 entries were made while two/.test(x.check)), links);
-    ok('the export names a missing ID, a depth that is not a number and a code used twice', links.every((x) => x.check.includes(`no ID on ${code}`) && /not a number/.test(x.check) && new RegExp(`same code.*${code}`).test(x.check)), links);
+    ok('the backup names a missing ID, a depth that is not a number and a code used twice', links.every((x) => x.check.includes(`no ID on ${code}`) && /not a number/.test(x.check) && new RegExp(`same code.*${code}`).test(x.check)), links);
     ok('10,,30 keeps places 1 and 3', links.every((x) => x.seq === '1=10,3=30'), links);
     // ---------- the database: log + CTD file + nutrients ----------
     const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_db_')), run = (...a) => require('child_process').spawnSync('python', a, { encoding: 'utf8' });
@@ -336,15 +340,9 @@ print(json.dumps({n[:-4]:list(csv.DictReader(io.StringIO(z.read(n).decode('utf-8
     ok('impossible depth, replicate and volume: left blank and listed', odd.status === 0 && ['depth_m "5m"', 'replicate "1.5"', 'volume_l "-2"'].every((x) => odd.stdout.includes(x)), [odd.stdout, odd.stderr]);
     ok('with no code: matched by time, and says so', again.stdout.includes('a.cnv: matched by time only') && q('SELECT matched_by FROM ctd_files')[0][0] === 'time', again.stdout);
     await b.evaluate("(async () => { const o = LOG._st.ops.find(o => o.label === 'CTD 1'); o.fields.sample_ids = ''; o.notes = ''; await DB.put('ops', o); })().then(() => true)");
-    const csv = await b.evaluate('LOG.buildCSV().then(r => r.csv)');
-    const lines = csv.trim().split('\r\n');
-    const head = lines[0].split(',');
-    const row = (pred) => lines.slice(1).map((l) => l.split(',')).find(pred);
-    ok('CSV has OP, MILESTONE, TAG and TRACK rows', ['OP', 'MILESTONE', 'TAG', 'TRACK'].every((k) => lines.some((l) => l.split(',')[1] === k)), lines.map((l) => l.split(',')[1]));
-    const ctd = row((r) => r[1] === 'OP' && r[4] === 'CTD 1');
-    ok('CTD row has station, cast depth, position, charted depth', ctd && ctd[5] === 'E06' && ctd[head.indexOf('cast_depth_m')] === '45' && ctd[head.indexOf('lat')].startsWith('60.1') && ctd[head.indexOf('charted_depth_m_mllw')] !== '', ctd);
-    ok('CSV is in time order', (() => { const ts = lines.slice(1).map((l) => l.split(',')[head.indexOf('ts_utc')]); return ts.every((t, i) => !i || ts[i - 1] <= t); })());
-    console.log('     CSV header:', lines[0]);
+    ok('tables have casts, milestones, tags and track points', ['ctd', 'milestone', 'tag'].every((k) => T.events.some((r) => r.event_type === k)) && T.track_points.length > 0, T.events.map((r) => r.event_type));
+    ok('CTD row has station and position', cast.station === 'E06' && cast.latitude.startsWith('60.1'), cast);
+    ok('events and track points are in time order', [T.events, T.track_points].every((t) => t.every((r, i) => !i || t[i - 1].time_utc <= r.time_utc)));
     await b.evaluate(click('#tabs button[data-tab=nav]'));
     await sleep(500);
     await b.evaluate("APP.state.map.setView([60.116, -152.6], 13); true");

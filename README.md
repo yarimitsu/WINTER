@@ -7,7 +7,7 @@ One web app with two tabs, for the Beluga WINTER survey (Cook Inlet, 2027-2029):
 - **Navigate** (mainly the navigation tablet): the survey chart with the boat's position from the device's GPS, layers that
   switch on and off, the eDNA sites, transect lines you can tap to steer along, waypoints, and recorded tracks.
 - **Log** (mainly the science laptops): timed entries for CTD casts, eDNA, benthic trawls and acoustic transects, quick
-  tags and notes, each with a position when one is available. Exports CSV files by date.
+  tags and notes, each with a position when one is available. One **Backup** button saves everything as a zip.
 
 Both tabs work on every device. Each device stores its own data, by date, and they are merged later (below).
 
@@ -35,7 +35,7 @@ app. Keep the screen on while recording a track: the tablet records nothing with
 ## Using it (the tablet)
 
 - **Note** logs the time and position, then takes what you type. The **Log** tab works on the tablet too (quick tags, casts,
-  trawls); everything the captain records, waypoints included, is in the merged CSV.
+  trawls); everything the captain records, waypoints included, is in the backup.
 - **Mark** (waypoint at the boat), **press and hold** (waypoint anywhere), **Track** (record; the button is light blue while recording).
 - **Track points** are saved every 5 seconds and at least 10 m apart, or once a minute when stopped. Positions worse than 100 m are left out.
 - **Tap a transect line**: *Run line* shows how far left or right of the line the boat is, the bearing to steer for
@@ -69,16 +69,18 @@ Everything (waypoints, tracks, log entries) is stored in the browser's database 
 - What you type in a note is saved as you type, before you tap Save.
 - **What does lose it:** a dead disk or lost device, uninstalling the app, or clearing Chrome's site data. So keep a
   copy somewhere else:
+  - **Every device, at the end of each day: tap *Backup*** (below the map, or in *Log*). It goes to Downloads: copy it off the device.
+    On a laptop where a shared folder has been chosen, *Backup* in the *Log* tab puts it in that folder instead (`winter_everything_Laptop-1_1a2b3c4d.zip`,
+    replaced each time); if the folder cannot be used it goes to Downloads and says so. The two below are optional.
   - **Laptops:** *Log, Choose shared folder*: a OneDrive folder. One file per date per laptop, rewritten within 20 seconds of a new entry and 5 minutes of
-    new track points. After Chrome restarts it may be paused until you tap *Resume automatic backup*.
-  - **Tablet:** *Waypoints* (or *Log*), *Send to shared folder* at the end of each day. With no internet, *Back up everything* and copy the file
-    off the tablet.
+    new track points. After Chrome restarts it may be paused until you tap *Resume shared folder* or *Backup*.
+  - **Tablet:** *Waypoints* (or *Log*), *Send to shared folder*, when there is internet.
 - **If a browser's data are lost:** open the app again, name it, choose the same shared folder, and tap *Merge from shared folder*. That brings
   back every date from the files. (Tablet: *Merge backups*, and pick its files.)
-- **Exports and *Back up everything* go to the browser's Downloads folder**, not to the shared folder. *Export GPX* is for other programs; merging does not need it.
-- A red button appears on the map when there is data more than 8 hours old with no backup or export.
+- ***Backup* saves one zip to the browser's Downloads folder**, e.g. `winter_backup_Tablet_2027-02-10_1830.zip`, with every date on that device (whatever *Show* says):
+  the log as CSV tables (below), `waypoints_tracks.gpx` for other programs, and `winter_backup.json`, the complete copy that *Merge backups* reads.
 - **Use the website, not `index.html` from the folder.** A page opened from the folder keeps its data separately, and
-  Chrome may not keep it. The Log tab says so in red.
+  Chrome may not keep it.
 - Deleting an entry, waypoint or track hides it; it stays in the database and in backups, marked `deleted`.
 - The app runs in one window at a time per device: a second window waits.
 
@@ -88,13 +90,13 @@ Open https://winter.oceanbight.com in **Chrome or Edge** once online, then click
 at the same address. Give the device its name when asked: it is asked once and remembered (*rename* changes it).
 
 **Not Firefox or Safari:** they cannot save to the shared folder by themselves. Every browser keeps its own maps,
-device name and data, so use the same one each time. To move entries from another browser: *Back up now* there, then *Merge backups* here.
+device name and data, so use the same one each time. To move entries from another browser: *Backup* there, then *Merge backups* here.
 
 **Install it:** *Options, Install WINTER* (or in Chrome: three-dot menu, *Cast, save, and share, Install page as app*; in Edge:
 three-dot menu, *Apps, Install this site as an app*). It gets its own icon in the Start menu and its own window, and the browser is less likely to clear its
 data or to ask about the folder again. What was already logged in that browser stays.
 
-**Choose the shared folder** when the Log tab asks, at the top. From then on every entry is in two places: the browser's
+**Choose the shared folder** (optional; below the log, next to *Backup*). Once per laptop. From then on every entry is in two places: the browser's
 database and an ordinary file for that date in the folder.
 
 - **Start** an operation: CTD cast, eDNA, Benthic trawl, Acoustic transect. A card opens with a timer, the station
@@ -111,14 +113,12 @@ database and an ordinary file for that date in the folder.
 - Tap any row in the log to edit it, also after a cast has ended: its fields, samples, station, notes or position (typed as `60 07.25` and `152 36.20 W`, or
   decimal degrees).
 - **Tapped late, or forgot to tap End?** Tap the row and correct the **time**. The position becomes the one the track had then, and the time of the
-  tap is kept in the export. A time in the future, or an end before the start, is refused.
-- Everything that is not logging (days, export, merge, devices) is under **Export, merge and settings** at the bottom of the tab.
-- **Export tables**: the dates chosen under *Show* as a zip of related CSV tables (below). **One wide CSV** is a summary in a
-  single table: it lists the samples of a cast, but not each bottle's own depth, replicate, volume and notes. Use the tables for analysis.
+  tap is kept in the backup's tables. A time in the future, or an end before the start, is refused.
+- **Backup** is below the log. The rest that is not logging (days, merge, devices) is under **Merge and settings** at the bottom of the tab.
 - If something needs checking (a sample ID missing or used twice, a depth that is not a number, a code used on two devices, two transects running at
-  once), the export says so.
+  once), Backup says so. The file is saved all the same; correct the entry and tap *Backup* again.
 
-### The exported tables
+### The tables in the backup
 
 | Table | One row per | Joined by |
 |---|---|---|
@@ -131,10 +131,10 @@ database and an ordinary file for that date in the folder.
 | `data_dictionary.csv` | column or variable, with its unit and meaning | |
 
 Times are corrected for the device's
-clock error; a one-date export takes the entries of that date in the log. Read IDs as text. Join bottles and measurements to `events` separately, not to each other: both
+clock error. Read IDs as text. Join bottles and measurements to `events` separately, not to each other: both
 have many rows per cast. In R:
 
-    f <- "2027-02-10_winter_tables_Laptop-1_exported_2027-02-10_1830.zip"
+    f <- "winter_backup_Laptop-1_2027-02-10_1830.zip"
     d <- tempfile(); unzip(f, exdir = d)
     events <- read.csv(file.path(d, "events.csv"), colClasses = c(time_utc = "character"))
     meas <- read.csv(file.path(d, "measurements.csv"))
@@ -146,7 +146,7 @@ have many rows per cast. In R:
 
 Use a folder **outside this repository**, which is public. The first run makes the subfolders:
 
-- `log/`: one zip from *Export tables* (*Show: All dates*, on a device where everything has been merged).
+- `log/`: one zip from *Backup*, on a device where everything has been merged.
 - `ctd/`: Sea-Bird `.cnv` files after Derive and Bin Average, one row per depth bin.
 - `nutrients/`: lab results as `.csv` with a `sample_id` column and `PO4, SiOH4, NO3, NO2, NH4` (or long: `sample_id, analyte, value, unit`).
 
@@ -184,13 +184,13 @@ A timed GPX from another program can be used too: *Add positions from a track (G
 Every entry, waypoint and track point belongs to one **Alaska date**. Surveys stay apart by their dates; nothing has to be
 cleared between them.
 
-- **Show** (Log tab, and *Waypoints, Tracks*) chooses the dates on the map, in the log and in the exports: the last 14 days,
+- **Show** (Log tab, and *Waypoints, Tracks*) chooses the dates on the map and in the log (a backup always has them all): the last 14 days,
   all dates, or one date. It goes back to the last 14 days when the app restarts or something new is recorded. Waypoints
   always stay on the map.
-- **Days** (Log tab) lists every date with its entries, track points, and whether it is in the shared folder. *Export* saves that
-  date alone; on the tablet *Send* sends it again.
+- **Days** (Log tab) lists every date with its entries, track points, and whether it is in the shared folder. On the
+  tablet *Send* sends that date again.
 - **Files are named by date**, e.g. `2027-02-10_winter_Tablet_1a2b3c4d.json` in the shared folder (one per device per
-  date, holding only that date) and `2027-02-10_winter_tables_Tablet_exported_2027-02-10_1830.zip`. A finished date's file is written again only if
+  date, holding only that date). A finished date's file is written again only if
   something of that date is changed later.
 - **A track left recording over midnight** goes on in a new track for the new date. An operation belongs to the date it started.
 - Numbers (CTD 1, CTD 2...) go on from one survey to the next, so no two casts on a device share a number.
@@ -199,7 +199,7 @@ cleared between them.
 
 Every device (the tablet and each laptop) works alone: its own entries, its own track, its own backups.
 
-**None of this needs the internet.** Logging, tracks, backups, merging and the CSV all work with no signal, once each
+**None of this needs the internet.** Logging, tracks, backups and merging all work with no signal, once each
 device has opened the website online before the cruise.
 
 1. **Before the cruise, online**, on each device: open the website, wait for *Options* to say it is saved, give the
@@ -213,30 +213,28 @@ device has opened the website online before the cruise.
    - *Tablet*: *Waypoints, Send to shared folder*, then pick OneDrive and the folder. It sends a file for every date
      not sent yet, so a day with no internet goes with the next. It needs internet.
 4. **To merge:** when OneDrive has caught up, *Merge from shared folder* on a laptop. It takes the other devices' files that
-   are new since last time. Then *Export tables*.
+   are new since last time. Then *Backup* there for one file with everything.
 
 Setting up the folder: make one OneDrive folder, share it with each account used, and have it sync on both laptops. In
 File Explorer right-click it and choose *Always keep on this device*. Google Drive for desktop works the same way.
 
-With no internet at all, *Back up now* and *Merge backups* do the same with files carried by hand.
+Without a shared folder or internet: tap *Backup* on each device, copy the zips to one of them, and pick them all in *Merge backups*.
 
 Merging adds what is missing and keeps the latest edit of each entry, so it can be repeated daily, in any direction. If
 the *same* entry was changed on two devices between merges, the later change wins.
 
-**Best: merge on both laptops, every evening.** Each then holds everything. The exports are the same from any of them.
+**Best: merge on both laptops, every evening.** Each then holds everything. Their backups then hold the same data.
 
-- Each track stays with its device: every GPS's full track is in the CSV as `TRACK` rows, never averaged or
-  mixed, with `logger`, `gps_feed` and `device_id` on every row, and `op_id` ties milestones to
+- Each track stays with its device: every GPS's full track is in `track_points.csv`, never averaged or
+  mixed. `tracks.csv` gives its device, and `parent_event_id` in `events.csv` ties milestones to
   their operation (both laptops can have a "CTD 1").
 - **Positions:** an entry with no GPS of its own gets one from its own device's track, else from the merged track of the
-  device with the most track points, else from an imported GPX. `pos_source` and `gps_feed` say which. This assumes all devices are
+  device with the most track points, else from an imported GPX. `position_source` says which. This assumes all devices are
   on the same boat.
-- ***Positions by GPS (CSV)*** lists for every entry what each device's GPS said at that moment, and how many meters it was
-  from the entry's position.
 - **Clocks:** *Options, Sync time* compares the device's clock with internet time, to a few tenths of a second. Do it on every
   device at the start of the day if there is internet. It also runs by itself every half hour while online, and all the time
-  against a GPS puck. With no internet and no puck the last check is used. The *Devices* table shows the result. `ts_utc` is always the time as recorded; `clock_error_s`
-  is how far off that clock was, and `ts_utc_corrected` is the time used for matching and sorting (corrected when the
+  against a GPS puck. With no internet and no puck the last check is used. The *Devices* table shows the result. In the backup's tables `clock_error_s`
+  is how far off that clock was, and `time_utc` is the time used for matching and sorting (corrected when the
   error is over 1 second). A clock marked *not checked* is not corrected.
 
 ## Updating the data or the app
@@ -275,13 +273,14 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `data/modis_land.jpg` | Satellite picture on land: NASA MODIS Terra, 11 March 2023 (generated) |
 | `tools/build_modis.py` | Downloads and builds `data/modis_land.jpg` |
 | `data/plan.gpx` | eDNA sites (generated) |
-| `tools/build_database.py` | Joins the exported log, CTD files and nutrients into a SQLite database |
+| `tools/build_database.py` | Joins the log from a backup, CTD files and nutrients into a SQLite database |
 | `tools/release.js` | Prepare a release (see above) |
-| `tests/` | `node tests/test_nav.js` (49 checks); `node tests/test_browser.js [SHOT_DIR]` (66 checks in headless Chrome; needs Python for the export and database); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_defaults.js [SHOT_DIR]` (default layers and view, position outside Cook Inlet, GPS lost); `node tests/test_file.js` (opened from the folder) |
+| `tests/` | `node tests/test_nav.js` (51 checks); `node tests/test_browser.js [SHOT_DIR]` (in headless Chrome; needs Python for the export and database); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_defaults.js [SHOT_DIR]` (default layers and view, position outside Cook Inlet, GPS lost); `node tests/test_file.js` (opened from the folder) |
 | `vendor/` | Leaflet 1.9.4 and fonts, so the app needs nothing from other sites |
 
 Opening `index.html` straight from the folder also works for a look (not offline saving); its bathymetry and eDNA sites
-come from `data/local_files.js`, which `tools/release.js` makes and git ignores.
+come from `data/local_files.js`, which `tools/release.js` makes and git ignores. Do not log a survey there: its entries are
+separate from the website's and may not be kept. The app says so only in *Options*.
 
 On `localhost` the service worker is switched off so edits show at once. To try the app locally:
 `python -m http.server 8080` in this folder, then open http://localhost:8080.

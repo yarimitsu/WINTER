@@ -1,6 +1,6 @@
 // app.js - WINTER navigation: boat position on the survey chart, waypoints,
 // tracks, go-to and run-line, layers, and saving the map for use with no signal.
-// Positions, waypoints and tracks never leave the device except by export.
+// Positions, waypoints and tracks never leave the device except in a backup.
 
 const $ = (s) => document.querySelector(s);
 const STALE_MS = 15000;          // no new fix for this long = GPS lost
@@ -11,7 +11,6 @@ const TRACK_MIN_M = 10;          // ... and 10 m apart, or 60 s apart when stopp
 const TRACK_MAX_ACC_M = 100;     // rougher positions (a laptop's wifi location) are not recorded
 const TRACK_GAP_MS = 120000;     // points further apart than this are not joined by a line
 const NEW_TRACK_AFTER_MS = 6 * 3600000;   // a recording resumed after this long becomes a new track
-const EXPORT_NAG_MS = 8 * 3600000;        // unexported data older than this: remind
 
 // NOAA Chart Display Service (public domain). Tiles are requested by bounding box so
 // the saved copy and the live map use exactly the same addresses.
@@ -357,7 +356,8 @@ function checkStale() {
   const age = state.fix ? Date.now() - state.fix.ts : Infinity;
   state.stale = age > STALE_MS;
   document.body.classList.toggle('stale', state.stale && !!state.fix);
-  const lost = state.fix && state.stale && !state.gpsError;
+  // A laptop's rough location is not a GPS, and seldom updates: nothing is lost
+  const lost = state.fix && state.stale && !state.gpsError && GPS.records(state.fix);
   $('#gps-lost').classList.toggle('hidden', !lost);
   if (lost) $('#gps-lost').textContent = `GPS lost, ${age < 120000 ? `${Math.round(age / 1000)} s` : `${Math.round(age / 60000)} min`}`;
   if (Date.now() < state.msgUntil) return;
@@ -535,7 +535,7 @@ function trackSegments(points) {
   return segs;
 }
 
-// The dates shown on the map, in the lists and in the exports: 'recent', 'all' or one date.
+// The dates shown on the map and in the lists: 'recent', 'all' or one date. A backup has them all.
 // Every start of the app is back on 'recent', so that an old date is not left showing.
 const RECENT_DAYS = 14;
 function range() {
@@ -583,7 +583,6 @@ async function refreshTracks() {
   }
   renderTracks();
   restack();
-  showExportState();
 }
 
 function renderTracks() {
@@ -714,24 +713,16 @@ function download(name, text, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
-// 2027-02-10_winter_log_Tablet_..., or 2027-02-10_to_2027-02-14_winter_log_Tablet_...
-const exportName = (what, from, to, ext) => `${from ? `${from}${to > from ? `_to_${to}` : ''}_` : ''}winter_${what}_${(state.cfg.device_label || state.cfg.device_id).replace(/\W+/g, '-')}_exported_${stamp()}.${ext}`;
-// An export counts as saved only if the dates shown take in everything not yet saved
-const coversNew = (oldest) => { const r = range(); return r.to === Infinity && (oldest ?? 0) >= r.from; };
 const stamp = () => NAV.fmtAK(Date.now()).slice(0, 16).replace(/[: ]/g, (c) => (c === ' ' ? '_' : ''));
 
-async function exportGPX() {
-  const tracks = [];
-  for (const t of state.tracks) {
+// Every waypoint and track on this device, for the backup
+async function buildGPX() {
+  const tracks = [], devs = await BACKUP.devices();
+  for (const t of (await DB.getLive('tracks')).sort((a, b) => a.start_ts - b.start_ts)) {
     const pts = (await DB.pointsOf(t.id)).sort((a, b) => a.ts - b.ts);
-    if (pts.length) tracks.push({ name: [t.name, t.imported ? '' : BACKUP.nameOf(state.devices.get(t.device_id), t.device_id)].filter(Boolean).join(', '), segments: trackSegments(pts) });
+    if (pts.length) tracks.push({ name: [t.name, t.imported ? '' : BACKUP.nameOf(devs.get(t.device_id), t.device_id)].filter(Boolean).join(', '), segments: trackSegments(pts) });
   }
-  if (!state.waypoints.length && !tracks.length) { say('Nothing to export yet.'); return; }
-  const dates = state.tracks.filter((t) => t.n && !t.imported).map((t) => NAV.akDate(t.start_ts)).sort();
-  download(exportName('tracks', dates[0], dates[dates.length - 1], 'gpx'), NAV.toGPX({ waypoints: state.waypoints, tracks }, 'WINTER waypoints and tracks'), 'application/gpx+xml');
-  if (coversNew(state.oldest)) saveSetting('exported', String(Date.now()));
-  showExportState();
-  say(`Exported ${count(state.waypoints.length, 'waypoint')} and ${count(tracks.length, 'track')} to Downloads.`, false, 6000);
+  return NAV.toGPX({ waypoints: await DB.getLive('waypoints'), tracks }, 'WINTER waypoints and tracks');
 }
 
 async function importGPX(file) {
@@ -765,28 +756,9 @@ async function importGPX(file) {
   }
 }
 
-// Data stay only on the device until exported, so say when that was, and
-// nag (the red button under the readout) once there is old unexported data
-async function showExportState() {
-  if (!state.cfg) return;
-  const full = Number(setting('backed_up', '0'));             // a backup holds everything; a GPX only waypoints and tracks
-  const last = Math.max(full, Number(setting('exported', '0'))), lastLog = Math.max(full, Number(setting('csv_exported', '0')));
-  let oldest = Infinity, oldestLog = Infinity;
-  for (const e of [...await DB.getLive('ops'), ...await DB.getLive('events'), ...await DB.getLive('samples')]) {
-    const at = e.modified || e.ts || e.start_ts;
-    if (e.device_id === state.cfg.device_id && at > lastLog) oldestLog = Math.min(oldestLog, at);
-  }
-  state.logDue = oldestLog < Infinity && Date.now() - oldestLog > EXPORT_NAG_MS;
-  for (const w of state.waypoints) if (w.created > last) oldest = Math.min(oldest, w.created);
-  // The first track point recorded here since then, passing over deleted tracks
-  const live = new Set((await DB.getLive('tracks')).map((t) => t.id));
-  let p = await DB.firstPoint(state.cfg.device_id, last + 1);
-  while (p && !live.has(p.track_id)) p = await DB.firstPoint(p.device_id, (await DB.pointsOf(p.track_id)).reduce((m, x) => Math.max(m, x.ts), p.ts) + 1);
-  if (p) oldest = Math.min(oldest, p.ts);
-  state.oldest = oldest; state.oldestLog = oldestLog;
-  state.exportDue = oldest < Infinity && Date.now() - oldest > EXPORT_NAG_MS;
-  $('#s-last').textContent = last ? `Last exported ${NAV.fmtAK(last).slice(0, 16)} (Alaska).` : 'Not exported yet.';
-  showReady();
+function showLastBackup() {
+  const last = Number(setting('backed_up', '0'));
+  $('#s-last').textContent = last ? `Last backup ${NAV.fmtAK(last).slice(0, 16)} (Alaska).` : 'No backup yet.';
 }
 
 // ---------- saving for no signal ----------
@@ -841,13 +813,13 @@ async function saveNoaa() {
 async function showClock() {
   if (location.protocol === 'file:') {
     $('#o-clock').disabled = true;
-    $('#o-clock-info').textContent = 'Test copy, opened from a folder: time can be synced only on the website.';
+    $('#o-clock-info').textContent = 'Local copy, opened from a folder: time can be synced only in the web version.';
     return;
   }
   const own = (await BACKUP.devices()).get(state.cfg.device_id), c = own && own.clock[own.clock.length - 1];
   const fast = c && Math.abs(c.off) > BACKUP.CLOCK_OK_MS;
   $('#o-clock-info').textContent = !c ? 'Not synced yet. Connect to the internet and tap Sync time.'
-    : `Synced ${NAV.fmtAK(c.at).slice(0, 16)}: this clock is ${fast ? `${(Math.abs(c.off) / 1000).toFixed(1)} s ${c.off > 0 ? 'fast' : 'slow'}. Exports are corrected for it.` : 'right to within a second.'}`;
+    : `Synced ${NAV.fmtAK(c.at).slice(0, 16)}: this clock is ${fast ? `${(Math.abs(c.off) / 1000).toFixed(1)} s ${c.off > 0 ? 'fast' : 'slow'}. The times in the backup's tables are corrected for it.` : 'right to within a second.'}`;
   $('#o-clock-info').classList.toggle('nopos', !c);
 }
 async function syncTime() {
@@ -863,7 +835,7 @@ async function showReady() {
   let text;
   const local = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
   const chartSaved = 'caches' in window && !!(await caches.match('data/chart_data.js', { ignoreSearch: true }).catch(() => null));
-  if (location.protocol === 'file:') text = 'Test copy, opened from a folder. Saving for no signal works only on the website, winter.oceanbight.com.';
+  if (location.protocol === 'file:') text = 'Local copy, opened from a folder. Entries made here stay in this copy, separate from the web version. Installing and saving for use with no signal work only in the web version.';
   else if (local) text = 'Not on localhost (offline saving is switched off for testing). Use the website.';
   else if (!state.appSaved || !chartSaved) text = 'Not yet. The app and vector chart are still being saved. Stay on the internet for a minute, then reopen this panel.';
   else text = 'Yes. The app and the vector chart are saved on this device.';
@@ -876,11 +848,6 @@ async function showReady() {
   $('#o-ready').textContent = text;
   if (state.loadTimes) $('#o-version').textContent = `Chart opened in ${state.loadTimes[0]} s (reading) + ${state.loadTimes[1]} s (drawing).`;
   if (!savingNoaa) $('#o-noaa-info').textContent = noaa + ' About 20 KB per tile.';
-  const bad = !local && (!state.appSaved || !chartSaved);
-  $('#map-state').textContent = bad ? 'Not saved for use with no signal' : state.exportDue ? 'Export waypoints and tracks' : 'Back up the log';
-  $('#map-state').dataset.go = bad ? 'p-options' : state.exportDue ? 'p-wpts' : 'log';
-  $('#map-state').classList.toggle('hidden', !bad && !state.exportDue && !state.logDue);
-  $('#map-state').classList.toggle('bad', bad || state.exportDue || state.logDue);
   if (navigator.storage && navigator.storage.estimate) {
     const e = await navigator.storage.estimate();
     const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
@@ -900,8 +867,8 @@ function showInstall(justNow = false) {
   $('#o-install-info').textContent = installed() ? 'Installed: this is the installed app.'
     : justNow ? `Installed. Close this tab and open WINTER from the ${GPS.LAPTOP ? 'Start menu' : 'home screen'}.`
     : installOffer ? 'Gives WINTER its own icon and window. Anything already saved here stays.'
-    : location.protocol === 'file:' ? 'Test copy, opened from a folder: install from the website, winter.oceanbight.com.'
-    : GPS.LAPTOP && !BACKUP.supported() ? 'Open winter.oceanbight.com in Chrome or Edge to install it. This browser cannot, and it cannot save files to the shared folder by itself.'
+    : location.protocol === 'file:' ? 'Local copy, opened from a folder: install from the web version.'
+    : GPS.LAPTOP && !BACKUP.supported() ? 'Open this page in Chrome or Edge to install it. This browser cannot, and it cannot save files to the shared folder by itself.'
     : GPS.LAPTOP ? 'If it is already installed, open WINTER from the Start menu. If not: in Chrome, the three-dot menu, "Cast, save, and share", "Install page as app"; in Edge, the three-dot menu, "Apps", "Install this site as an app".'
     : 'If it is already installed, open WINTER from the home screen. If not: Chrome menu, "Add to Home screen", "Install".';
 }
@@ -984,8 +951,7 @@ function wire() {
   $('#b-wpts').onclick = () => { renderWaypoints(); renderTracks(); panel('p-wpts'); };
   $('#b-layers').onclick = () => { renderLayersPanel(); panel('p-layers'); };
   $('#b-options').onclick = () => { showReady(); panel('p-options'); };
-  $('#b-help').onclick = () => panel('p-help');
-  $('#map-state').onclick = () => { const p = $('#map-state').dataset.go || 'p-options'; if (p === 'log') { setTab('log'); return; } if (p === 'p-wpts') { renderWaypoints(); renderTracks(); } else showReady(); panel(p); };
+  $('#b-backup').onclick = () => LOG.backup();
   for (const b of document.querySelectorAll('.panel .close')) b.onclick = () => panel(null);
   $('#e-save').onclick = saveWaypoint;
   $('#e-delete').onclick = deleteWaypoint;
@@ -994,12 +960,10 @@ function wire() {
   $('#g-rev').onclick = () => { const t = state.target; if (t && t.kind === 'line') runLine(t.name, t.pts.slice().reverse()); };
   $('#o-install').onclick = () => install().catch((err) => say(`Not installed: ${err.message}`, true, 8000));
   showInstall();
-  $('#s-export').onclick = exportGPX;
   $('#s-send').classList.toggle('hidden', !BACKUP.canSend() || GPS.LAPTOP);
   $('#s-send').onclick = () => LOG.withName(() => BACKUP.send());
   for (const s of document.querySelectorAll('.show-days')) s.onchange = () => setView(s.value).catch((err) => console.error(err));
   setDates([]);
-  $('#s-backup').onclick = () => LOG.withName(BACKUP.download);
   $('#s-import').onclick = () => $('#s-file').click();
   $('#s-file').onchange = (e) => { importGPX(e.target.files[0]); e.target.value = ''; };
   $('#o-save-noaa').onclick = saveNoaa;
@@ -1040,7 +1004,6 @@ async function init() {
   BASES.vector.layer.addTo(state.map);
   GPS.init({ onFix, onStatus: onGpsStatus });
   setInterval(checkStale, 1000);
-  setInterval(showExportState, 600000);
   startGPSIfAllowed();
   keepAwake();
   await onlyWindow();
@@ -1058,7 +1021,8 @@ async function init() {
     await GPS.reopen(puck).catch((err) => console.error(err));
     await resumeTrack();
     await refreshTracks();
-    showExportState();
+    showLastBackup();
+    showReady();
   } catch (err) {
     say(`Saved data could not be opened: ${err.message}`, true, 10000);
   }
@@ -1074,13 +1038,13 @@ async function init() {
 let readyResolve;
 const APP = {
   ready: new Promise((r) => { readyResolve = r; }),
-  state, range, inView, setView, showNow, setDates, exportName, coversNew, onView: (fn) => state.viewListeners.push(fn),
+  state, range, inView, setView, showNow, setDates, buildGPX, onView: (fn) => state.viewListeners.push(fn),
   say, fixNow, setting, saveSetting, download, stamp, startTrack, stopTrack, trackSegments,
   onFix: (fn) => state.fixListeners.push(fn),
   onGpsStatus: (fn) => state.statusListeners.push(fn),
   onListsChanged: (fn) => state.chartListeners.push(fn),
   onTrack: (fn) => state.trackListeners.push(fn),
-  isRecording: () => !!state.rec, showExportState,
+  isRecording: () => !!state.rec, showLastBackup,
   stationNames: () => [...state.plan.map((w) => w.name), ...state.waypoints.map((w) => w.name)],
   transectNames: () => (state.chart ? state.chart.transects : []),
   nearestStation(lat, lon, maxM = 1000) {

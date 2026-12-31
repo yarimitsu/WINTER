@@ -27,7 +27,6 @@
   </nav>
 </header>
 
-<button id="map-state" class="hidden"></button>
 <div id="alert" class="hidden" role="alert"></div>
 <div id="gps-lost" class="hidden"></div>
 <div id="loading">Loading chart&hellip;</div>
@@ -45,7 +44,7 @@
   <button id="b-wpts">Waypoints</button>
   <button id="b-layers">Layers</button>
   <button id="b-options">Options</button>
-  <button id="b-help">Help</button>
+  <button id="b-backup">Backup</button>
 </div>
 
 <!-- Waypoints and tracks -->
@@ -59,12 +58,11 @@
   <div id="trk-list"></div>
   <p class="hint" id="trk-hidden"></p>
   <h3>Files</h3>
-  <div class="row"><button id="s-send" class="primary hidden">Send to shared folder</button><button id="s-backup" class="primary">Back up everything</button><button id="s-export">Export GPX</button><button id="s-import">Import GPX</button></div>
-  <p class="hint"><b id="s-last"></b> <b>Back up everything</b> saves one file with the waypoints, tracks and log, which can be merged on another device (Log
-    tab). Export GPX saves the waypoints and tracks for other programs. Both go to Downloads. Each point is
-    saved on the tablet the moment it is recorded, so a crash loses nothing, but uninstalling the app or clearing Chrome's
-    data would. Back up at the end of each day and copy the file off the tablet. Import adds waypoints, tracks and routes
-    from a GPX file.</p>
+  <div class="row"><button id="s-send" class="hidden">Send to shared folder</button><button id="s-import">Import GPX</button></div>
+  <p class="hint"><b id="s-last"></b> Tap <b>Backup</b>, below the map, at the end of each day, on each device. It saves one zip file to this device's
+    Downloads with everything on it: waypoints, tracks and the log. Copy that file off the device. Each point is saved on the
+    device the moment it is recorded, so a crash loses nothing, but uninstalling the app or clearing the browser's data would.
+    Import GPX adds waypoints, tracks and routes from another program.</p>
   <input id="s-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" hidden>
 </div>
 
@@ -100,64 +98,11 @@
   <p id="o-clock-info"></p>
   <p class="hint">Compares this device's clock with internet time, so that entries from all devices line up when merged. It also
     runs by itself every half hour while there is internet, and a GPS puck does the same with no internet. The device's own
-    clock is not changed: the exports give the time as recorded and the corrected time.</p>
+    clock is not changed: the tables in the backup give the corrected time and the clock's error.</p>
   <h3>Storage</h3>
   <p id="o-storage" class="hint"></p>
   <p class="hint" id="o-version"></p>
-</div>
-
-<!-- Help -->
-<div id="p-help" class="panel hidden">
-  <header><h2>Help</h2><button class="close">Close</button></header>
-  <p><b>Not for navigation.</b> Use with the vessel's chartplotter and radar, not in place of them.</p>
-  <h3>Buttons</h3>
-  <dl>
-    <dt>Mark</dt><dd>Saves the boat's position as a waypoint. Add a name, then Save.</dd>
-    <dt>Note</dt><dd>Logs the time and position at the tap, then opens a box to type in. The <b>Log</b> tab has more: quick tags
-      (Beluga, Ice, Weather), casts and trawls, and the list of entries.</dd>
-    <dt>Track</dt><dd>Light blue and marked <b>Recording</b>: the boat's track is being recorded, a point every 5 seconds when moving. Tap again to stop.
-      Every point is saved at once. If the app crashes or is closed, recording carries on when it is reopened; after more
-      than 6 hours it starts a new track for the new day. Keep the app on screen: the tablet records nothing while
-      the screen is off.</dd>
-    <dt>Waypoints</dt><dd>Saved waypoints and planned stations, nearest first, with tracks below. <b>Go to</b> shows distance,
-      true bearing and time to go.</dd>
-    <dt>Press and hold the map</dt><dd>Saves a waypoint there.</dd>
-    <dt>Tap a transect line</dt><dd><b>Run line</b> shows how far the boat is off the line (left or right), the bearing to
-      the next turn and the distance left. <b>Reverse</b> runs it the other way.</dd>
-    <dt>Tap the map</dt><dd>Shows the charted depth there for 10 seconds.</dd>
-  </dl>
-  <h3>Boat and GPS</h3>
-  <ul>
-    <li>The snowy picture on land is a NASA satellite image (MODIS, 11 March 2023), for getting your bearings. Turn it off in
-      Layers. Its detail is about 250 m; use the black coastline, not the picture, for the shore.</li>
-    <li>The map stays centered on the boat until you drag it. Outside Cook Inlet the map does not go to your position.</li>
-    <li>The red arrow points the way the boat is moving; a dot when stopped. The circle shows GPS accuracy.</li>
-    <li>Bearings and course are <b>true</b>. Magnetic variation here is about 14&deg;E.</li>
-    <li><b>GPS lost</b>, in small red text at the top left of the map, means the position has not updated for 15 seconds, and says
-      how old it is. The boat is drawn grey at its last position.</li>
-    <li>Keep the app on screen. Android stops the GPS when the screen is off or another app is open.</li>
-  </ul>
-  <h3>Depth</h3>
-  <ul>
-    <li>Depths are <b>charted</b> (NOAA ENC, chart datum MLLW), not a sounder reading. Cook Inlet's tide range is over
-      6 m (20 ft): at low water on a minus tide there is less water than charted.</li>
-    <li>With a base map other than Bathymetry (Layers), the readout gives the bottom depth estimated from the nearest charted soundings and depth contours
-      (weighted by distance, kept within the charted depth area's range). Between soundings it is an estimate.</li>
-    <li>With <b>Bathymetry</b> as the base map, as when the app is first opened, the readout says <b>Grid depth</b> and comes from the 50 m grid,
-      Homer to Chinitna. Each cell is one depth for 50 m of seabed, so a rock or narrow shoal may not show. Where
-      the grid has no data the readout goes back to the charted depth. Use the charted depth to stay safe: choose <b>Vector chart</b> in Layers.</li>
-    <li>Wrecks and obstructions are not on the vector chart here. The <b>NOAA chart</b> (Layers) shows them.</li>
-  </ul>
-  <h3>If something is wrong</h3>
-  <dl>
-    <dt>No position</dt><dd>Turn on Location in the tablet's settings and allow it for Chrome (Settings, Apps, Chrome,
-      Permissions, Location: "Allow only while using the app", precise on). Go outside; the first fix can take minutes.</dd>
-    <dt>Blank map</dt><dd>Choose "Vector chart" in Layers. If the chart never opens, the app is not saved: reconnect
-      to the internet and reopen it.</dd>
-  </dl>
-  <h3>Keep waypoints and tracks safe</h3>
-  <p>They are stored only on this device. Uninstalling the app or clearing Chrome's data deletes them. At the end of
-    each day tap <b>Waypoints</b>, <b>Send to shared folder</b> (needs internet), or <b>Back up everything</b> and copy the file off.</p>
+  <p class="hint">Not for navigation. Use with the vessel's chartplotter and radar, not in place of them.</p>
 </div>
 
 <!-- Waypoint editor -->
@@ -179,9 +124,6 @@
     <div><span class="lab">Alaska time</span><b id="l-clock">-</b><span class="sub" id="l-utc"></span></div>
     <div><span class="lab">Logger</span><b id="l-device">-</b> <button id="l-rename" class="link">rename</button></div>
   </div>
-
-  <p id="l-local" class="hidden nopos"><b>Do not log here.</b> This page was opened from a folder. Its data are separate from the
-    website's and may not be kept. Use winter.oceanbight.com (it works with no signal once opened).</p>
 
   <div id="l-nocopy" class="lp-sec hidden">
     <p class="nopos" id="l-nocopy-text"></p>
@@ -216,41 +158,33 @@
   </div>
 
   <div class="lp-sec">
-    <button id="l-send" class="primary hidden">Send to shared folder</button>
-    <details id="l-more"><summary>Export, merge and settings</summary>
+    <div class="lab">End of the day</div>
+    <div class="lp-row"><button id="l-backup" class="primary">Backup</button><button id="l-send" class="hidden">Send to shared folder</button><button id="l-merge-folder" class="hidden">Merge from shared folder</button></div>
+    <p class="hint"><span id="l-backup-info"></span> <button id="l-folder" class="link">Choose shared folder</button></p>
+    <details id="l-more"><summary>Merge and settings</summary>
     <div class="lab">Days <span class="muted">(everything is kept by Alaska date)</span></div>
     <div class="tablewrap" id="l-days-wrap"><table id="l-days"><thead><tr><th>Date</th><th>Entries</th><th>Track points</th><th>Shared folder</th><th></th></tr></thead><tbody></tbody></table></div>
-    <div class="lab">Files</div>
-    <div class="lp-row">
-      <button id="l-tables" class="primary">Export tables</button>
-      <button id="l-csv">One wide CSV</button>
-      <button id="l-feedcsv">Positions by GPS (CSV)</button>
-      <button id="l-json">Back up now</button>
-      <button id="l-json-in">Merge backups</button>
-    </div>
-    <div class="lab">Shared folder <span class="muted">(OneDrive, on every device)</span></div>
-    <div class="lp-row"><button id="l-folder">Choose shared folder</button><button id="l-merge-folder" class="hidden">Merge from shared folder</button></div>
-    <p class="hint" id="l-backup-info"></p>
-    <p class="hint"><b>Export tables</b> saves the dates chosen under <i>Show</i> as one zip of related CSV tables: events,
-      measurements (one row per value), samples, tracks, track points, devices, and a data dictionary. <b>Export</b> beside a date saves that date
-      alone. <b>One wide CSV</b> is a summary in a single table: it lists the samples of a cast but not the depth, replicate, volume and notes of
-      each bottle. Use the tables for analysis. The shared folder gets one
-      file per device per date. <b>Positions by GPS</b> lists, for every entry, what each device's GPS said at
-      that moment and how far apart they were. A backup is the complete copy, for safety and for merging: back up each device, then <b>Merge backups</b>
-      on one of them and pick all the files. Merging adds what is new and keeps the latest edit of each entry, so it can be
-      repeated at any time. None of this needs the internet, except for a shared folder to reach the other devices.</p>
+    <div class="lab">Merge</div>
+    <div class="lp-row"><button id="l-json-in">Merge backups</button></div>
+    <p class="hint">Puts the data of all devices together. Copy each device's backup file to one of them, tap <b>Merge backups</b> and pick
+      all the files. Merging adds what is new and keeps the latest edit of each entry, so it can be repeated at any time. Then tap
+      <b>Backup</b> there for one file with everything. No internet is needed.</p>
+    <p class="hint">In the zip: the log as CSV tables for analysis (events, measurements, samples, tracks, track points, devices and a data
+      dictionary), a GPX of the waypoints and tracks, and the complete copy used for merging.</p>
+    <p class="hint"><b>Shared folder</b> (optional, such as OneDrive): each laptop that has chosen it saves a file per date there automatically, and
+      <b>Backup</b> puts its zip there too. The tablet uses <b>Send to shared folder</b>. <b>Merge from shared folder</b> then brings in the other devices' data.</p>
     <div class="lab">Devices</div>
     <div class="tablewrap"><table id="l-devices"><thead><tr><th>Device</th><th>Entries</th><th>Track points</th><th>Last</th><th>Clock</th></tr></thead><tbody></tbody></table></div>
     <div class="lab">Positions</div>
     <div class="lp-row"><button id="l-ref-in">Add positions from a track (GPX)</button><button id="l-ref-clear" class="link">forget</button></div>
     <p class="hint" id="l-ref-info"></p>
-    <p class="hint">Entries made with no GPS are given a position at export by time: from this device's own track, else from
-      another merged device's track, else from a GPX imported here. The <i>pos_source</i> column says which.</p>
+    <p class="hint">Entries made with no GPS are given a position in the backup's tables by time: from this device's own track, else from
+      another merged device's track, else from a GPX imported here. The <i>position_source</i> column says which.</p>
     <div class="lp-row"><button id="l-clear" class="danger">Clear all log data</button></div>
     <p class="hint">There is no need to clear anything between surveys: each date stays separate.</p>
     </details>
   </div>
-  <input id="l-json-file" type="file" accept="application/json,.json,text/plain,.txt" multiple hidden>
+  <input id="l-json-file" type="file" accept=".zip,application/zip,application/x-zip-compressed,application/json,.json,text/plain,.txt" multiple hidden>
   <input id="l-ref-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml,application/octet-stream" hidden>
 </aside>
 
@@ -305,7 +239,7 @@
     <p class="hint">Deletes every log entry, operation and imported position track from this browser. Waypoints, tracks,
       tags and the logger name are kept. This cannot be undone.</p>
     <p id="mc-counts"></p>
-    <button id="mc-export" class="primary">Back up everything first</button>
+    <button id="mc-export" class="primary">Backup first</button>
     <p class="hint" id="mc-result"></p>
     <label>Type CLEAR to confirm <input id="mc-input" type="text" autocomplete="off"></label>
     <div class="row"><button id="mc-cancel">Cancel</button><button id="mc-confirm" class="danger" disabled>Delete</button></div>

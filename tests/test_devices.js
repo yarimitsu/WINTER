@@ -4,6 +4,7 @@
 // (as in a crash) while recording and reopened. Then the website is switched off: backups,
 // merging and exports are done with no connection, with real files through the real buttons.
 const { serve, launch, click, text, sleep, SHOTS } = require('./test_browser.js');
+const { NAV } = require('../js/nav.js');
 const fs = require('fs'), os = require('os'), path = require('path');
 let passed = 0, failed = 0;
 const ok = (name, cond, got) => { if (cond) passed++; else failed++; console.log(cond ? 'PASS' : 'FAIL', name, cond ? '' : JSON.stringify(got)); };
@@ -40,7 +41,11 @@ const ready = 'APP.state.cfg && LOG._st.ready';
   const n = (b, store) => b.evaluate(`DB.getAll('${store}').then(r => r.length)`);
   const backup = (b) => b.evaluate('BACKUP.build().then(d => JSON.stringify(d))');
   const merge = (b, ...texts) => b.evaluate(`BACKUP.merge(${JSON.stringify(texts)}.map((t, i) => new File([t], i + '.json')))`);
-  const csv = async (b) => { const l = (await b.evaluate('LOG.buildCSV().then(r => r.csv)')).trim().split('\r\n').map((x) => x.split(',')); return l.slice(1).map((r) => Object.fromEntries(l[0].map((h, i) => [h, r[i]]))); };
+  // The rows of events.csv and track_points.csv, each with the name of its device
+  const tables = async (b) => { const f = Object.fromEntries(await b.evaluate('LOG.buildTables().then(r => r.files)'));
+    const T = Object.fromEntries(['devices', 'events', 'tracks', 'track_points'].map((t) => { const l = f[`${t}.csv`].trim().split('\r\n').map((x) => x.split(',')); return [t, l.slice(1).map((r) => Object.fromEntries(l[0].map((h, i) => [h.replace(/^\ufeff/, ''), r[i]])))]; }));
+    const names = new Map(T.devices.map((d) => [d.device_id, d.device_name])), of = new Map(T.tracks.map((t) => [t.track_id, t.device_id]));
+    return { events: T.events.map((r) => ({ ...r, device: names.get(r.device_id) })), points: T.track_points.map((r) => ({ ...r, device: names.get(of.get(r.track_id)) })) }; };
   try {
     await shift(fast);
     await tab.gps(60.05, -152.40); await fast.gps(60.3, -152.0, 60); await lap.gps(60.3, -152.0, 60);      // Windows' own guess: far off
@@ -111,47 +116,42 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     await tab.evaluate("(async () => { const e = LOG._st.events.find(e => e.label === 'Beluga'); e.notes = 'edited later'; await DB.put('events', e); })().then(() => true)");
     await merge(tab, old);
     ok('an older backup does not undo a later edit', await tab.evaluate("DB.getAll('events').then(e => e.find(x => x.label === 'Beluga').notes === 'edited later')"));
-    // Stop recording, tap Back up now on both, carry the files over, pick both in Merge backups
+    // Stop recording, tap Backup on both, carry the files over, pick both in Merge backups
     await Promise.all([tab, fast].map((b) => b.evaluate('stopTrack().then(() => true)')));
     const stick = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_stick_'));
-    for (const b of [tab, fast]) { await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: stick }); await b.evaluate(click('#l-json')); }
+    for (const b of [tab, fast]) { await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: stick }); await b.evaluate(click(b === tab ? '#b-backup' : '#l-backup')); }
     // Chrome holds the name with an empty file while it writes
-    const whole1 = (f) => { try { JSON.parse(fs.readFileSync(f, 'utf8')); return true; } catch (_) { return false; } };
-    const files = () => fs.readdirSync(stick).filter((f) => f.endsWith('.json')).map((f) => path.join(stick, f)).filter(whole1);
+    const whole1 = (f) => { try { JSON.parse(NAV.unzip(fs.readFileSync(f), 'winter_backup.json')); return true; } catch (_) { return false; } };
+    const files = () => fs.readdirSync(stick).filter((f) => f.endsWith('.zip')).map((f) => path.join(stick, f)).filter(whole1);
     for (let i = 0; i < 50 && files().length < 2; i++) await sleep(200);
     ok('offline: backup files written', files().length === 2, files());
     const doc = await lap.send('DOM.getDocument'), input = await lap.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#l-json-file' });
-    const cut = await lap.evaluate(`(async () => { const n = (await DB.getAll('events')).length, d = ${JSON.stringify(fs.readFileSync(files()[0], 'utf8'))};
-      const err = await BACKUP.merge([new File([d], 'good.json'), new File([d.slice(0, d.length / 2)], 'cut.json')]).then(() => '', (e) => e.message);
-      return [err, (await DB.getAll('events')).length - n]; })()`);
-    ok('a damaged file is named, and nothing is half merged', cut[0].startsWith('cut.json is damaged') && cut[1] === 0, cut);
+    const cut = await lap.evaluate(`(async () => { const n = (await DB.getAll('events')).length, d = Uint8Array.from(atob('${fs.readFileSync(files()[0]).toString('base64')}'), (c) => c.charCodeAt(0));
+      const err = await BACKUP.merge([new File([d], 'good.zip'), new File([d.slice(0, d.length / 2)], 'cut.zip')]).then(() => '', (e) => e.message);
+      const other = await BACKUP.merge([new File([NAV.zip([['events.csv', 'x']])], 'other.zip')]).then(() => '', (e) => e.message);
+      return [err, (await DB.getAll('events')).length - n, other]; })()`);
+    ok('a damaged file is named, and nothing is half merged', cut[0].startsWith('cut.zip is damaged') && cut[1] === 0, cut);
+    ok('another zip is refused', cut[2] === 'other.zip is not a WINTER backup file', cut);
     await lap.evaluate('window.beforeMerge = true');
     await lap.send('DOM.setFileInputFiles', { nodeId: input.nodeId, files: files() });
     ok('offline: merged, and the app reopens by itself', await lap.waitFor(`!window.beforeMerge && ${ready}`, 30000), await lap.evaluate("document.querySelector('#alert').textContent"));
     const [bt, bf] = [await backup(tab), await backup(fast)];
     const m2 = await merge(lap, bt, bf);
     ok('merging again adds nothing', m2.added === 0 && m2.updated === 0, m2);
-    const rows = await csv(lap);
-    const points = rows.filter((r) => r.record_type === 'TRACK');
-    const count = (l) => points.filter((r) => r.logger === l).length;
+    const { events: rows, points } = await tables(lap);
+    const count = (l) => points.filter((r) => r.device === l).length;
     const total = await Promise.all([tab, fast].map((b) => b.evaluate("DB.getAll('track_points').then(p => p.length)")));
     ok('track points keep their own device', count('Tablet') === total[0] && count('Laptop 2') === total[1] && count('Laptop 1') === 0, [count('Tablet'), count('Laptop 2'), total]);
     ok('entries from all three', ['from laptop 1', 'edited later', 'from laptop 2'].every((x) => rows.some((r) => r.notes === x)));
-    const feedsIn = [...new Set(points.map((r) => `${r.logger}: ${r.gps_feed}`))].sort();
+    const feedsIn = [...new Set(points.map((r) => `${r.device}: ${r.gps}`))].sort();
     ok('merged track points carry their GPS feed', feedsIn.join() === 'Laptop 2: GPS puck,Tablet: built-in GPS', feedsIn);
-    ok('captain\'s note and waypoint are in the merged CSV', rows.some((r) => r.logger === 'Tablet' && r.record_type === 'NOTE' && r.notes === 'captain note') && rows.some((r) => r.logger === 'Tablet' && r.record_type === 'WAYPOINT' && r.entry === 'Good anchorage' && r.lat.startsWith('60.0')));
-    const ice = rows.find((r) => r.entry === 'Ice'), birds = rows.find((r) => r.entry === 'Birds'), bel = rows.find((r) => r.entry === 'Beluga');
-    ok('entry without GPS gets another device\'s track position', /^track-interp from (Tablet|Laptop 2)$/.test(ice.pos_source) && Number(ice.lat) > 60.049 && Number(ice.lat) < 60.071, ice);
-    const sec = (r, k) => Date.parse(r[k].replace(' ', 'T') + 'Z') / 1000;
-    ok('fast clock kept as recorded, corrected alongside', Math.abs(Number(birds.clock_error_s) - 90) < 2 && Math.abs(sec(birds, 'ts_utc') - sec(birds, 'ts_utc_corrected') - 90) < 3, birds);
-    ok('entries line up in true order', sec(birds, 'ts_utc_corrected') - sec(bel, 'ts_utc_corrected') < 15 && rows.every((r, i) => !i || rows[i - 1].ts_utc_corrected <= r.ts_utc_corrected), [bel.ts_utc_corrected, birds.ts_utc_corrected]);
-    ok('entry position names its feed', birds.gps_feed === 'GPS puck' && ['GPS puck', 'built-in GPS'].includes(ice.gps_feed), [birds.gps_feed, ice.gps_feed]);
-    const by = await (async () => { const l = (await lap.evaluate('LOG.buildFeedCSV().then(r => r.csv)')).trim().split('\r\n').map((x) => x.split(',')); return l.slice(1).map((r) => Object.fromEntries(l[0].map((h, i) => [h, r[i]]))); })();
-    const of = (e) => by.filter((r) => r.entry === e);
-    ok('positions by GPS: both GPSs for every entry', ['Ice', 'Birds', 'Beluga'].every((e) => of(e).map((r) => r.gps_device).sort().join() === 'Laptop 2,Tablet'), ['Ice', 'Birds', 'Beluga'].map((e) => of(e).map((r) => `${r.gps_device}: ${r.gps_feed} ${r.how}`)));
-    const at = of('Birds').find((r) => r.gps_device === 'Laptop 2'), apart = (r) => Math.hypot((Number(r.lat) - Number(at.lat)) * 111400, (Number(r.lon) - Number(at.lon)) * 55600);
-    ok('and how far apart they were', of('Birds').every((r) => Math.abs(Number(r.m_from_entry_position) - apart(r)) < 2 + apart(r) * 0.01) && of('Birds').some((r) => apart(r) > 10), of('Birds'));
-    console.log('     Birds, by GPS:\n' + of('Birds').map((r) => `       ${r.gps_device}, ${r.gps_feed}: ${r.lat}, ${r.lon} (${r.how}), ${r.m_from_entry_position} m`).join('\n'));
+    ok('captain\'s note and waypoint are in the merged tables', rows.some((r) => r.device === 'Tablet' && r.event_type === 'note' && r.notes === 'captain note') && rows.some((r) => r.device === 'Tablet' && r.event_type === 'waypoint' && r.label === 'Good anchorage' && r.latitude.startsWith('60.0')));
+    const ice = rows.find((r) => r.label === 'Ice'), birds = rows.find((r) => r.label === 'Birds'), bel = rows.find((r) => r.label === 'Beluga');
+    ok('entry without GPS gets another device\'s track position', /^track-interp from (Tablet|Laptop 2)$/.test(ice.position_source) && Number(ice.latitude) > 60.049 && Number(ice.latitude) < 60.071, ice);
+    const sec = (r) => Date.parse(r.time_utc.replace(' ', 'T') + 'Z') / 1000, kept = await lap.evaluate("DB.getAll('events').then(e => e.find(x => x.label === 'Birds'))");
+    ok('fast clock kept as recorded, corrected in the tables', Math.abs(Number(birds.clock_error_s) - 90) < 2 && Math.abs(kept.ts / 1000 - sec(birds) - 90) < 3, [birds, kept.ts]);
+    ok('entries line up in true order', sec(birds) - sec(bel) < 15 && rows.every((r, i) => !i || rows[i - 1].time_utc <= r.time_utc), [bel.time_utc, birds.time_utc]);
+    ok('an entry keeps the GPS it was made with', kept.gps_feed === 'GPS puck' && birds.position_source === 'gps-serial', [kept.gps_feed, birds.position_source]);
     ok('laptop 1 did not start recording someone else\'s track', !(await lap.evaluate('APP.isRecording()')));
 
     // deleted here, then the other device's backup again
@@ -168,11 +168,29 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     ok('merged on all three: identical, complete copies', whole[0] === whole[1] && whole[1] === whole[2] && JSON.parse(whole[0]).events.length === 5 && JSON.parse(whole[0]).samples.length === 1, whole.map((w) => w.length));
 
     // ---------- automatic backup (a private folder stands in for the chosen one) ----------
-    const read = `(async () => { const d = await navigator.storage.getDirectory(), out = []; for await (const [k, h] of d.entries()) out.push([k, JSON.parse(await (await h.getFile()).text()).stores.events.length]); return out; })()`;
-    const warned = await lap.evaluate("!document.querySelector('#l-nocopy').classList.contains('hidden') && document.querySelector('#l-nocopy-go').textContent === 'Choose shared folder'");
+    const read = `(async () => { const d = await navigator.storage.getDirectory(), out = []; for await (const [k, h] of d.entries()) if (k.endsWith('.json')) out.push([k, JSON.parse(await (await h.getFile()).text()).stores.events.length]); return out; })()`;
+    const zipIn = "(async () => { const d = await navigator.storage.getDirectory(), out = []; for await (const [k, h] of d.entries()) if (k.endsWith('.zip')) out.push([k, NAV.unzip(new Uint8Array(await (await h.getFile()).arrayBuffer()), 'winter_backup.json').length]); return out; })()";
+    const quiet = "document.querySelector('#l-nocopy').classList.contains('hidden')", said = (b, re) => b.waitFor(`${re}.test(document.querySelector('#alert').textContent)`, 15000);
+    ok('no folder chosen: nothing at the top, Backup says Downloads', await lap.evaluate(`${quiet} && document.querySelector('#l-merge-folder').classList.contains('hidden') && document.querySelector('#l-backup-info').textContent.startsWith("Backup saves to this device's Downloads")`), await lap.evaluate(text('#l-backup-info')));
+    const downs = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_down_')), inDowns = () => fs.readdirSync(downs).filter((f) => f.endsWith('.zip')).length;
+    await lap.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downs });
+    await lap.evaluate(click('#l-backup'));
+    ok('Log Backup with no folder goes to Downloads', await said(lap, '/^Backup saved to Downloads: winter_backup_/'), await lap.evaluate(text('#alert')));
     await lap.evaluate('navigator.storage.getDirectory().then(d => BACKUP._use(d)).then(() => true)');
     const f1 = await lap.evaluate(read);
-    ok('warning at the top of the log goes once files are saved', warned && await lap.evaluate("document.querySelector('#l-nocopy').classList.contains('hidden')"), warned);
+    ok('folder chosen: Backup names it, and Merge is there', await lap.evaluate(`${quiet} && !document.querySelector('#l-merge-folder').classList.contains('hidden') && document.querySelector('#l-backup-info').textContent.startsWith('Backup saves to the shared folder')`), await lap.evaluate(text('#l-backup-info')));
+    await sleep(500); const before1 = inDowns();
+    for (let i = 0; i < 2; i++) { await lap.evaluate("document.querySelector('#alert').textContent = ''; true"); await lap.evaluate(click('#l-backup')); await said(lap, '/^Backup saved to the folder/'); }
+    const z1 = await lap.evaluate(zipIn);
+    ok('Log Backup goes to the folder, one zip per device', z1.length === 1 && /^winter_everything_Laptop-1_\w+\.zip$/.test(z1[0][0]) && z1[0][1] > 1000 && inDowns() === before1, [z1, before1, inDowns()]);
+    await lap.evaluate("document.querySelector('#alert').textContent = ''; true"); await lap.evaluate(click('#b-backup'));
+    ok('Backup below the map still goes to Downloads', await said(lap, '/^Backup saved to Downloads: winter_backup_/'), await lap.evaluate(text('#alert')));
+    // the folder is gone (moved, or OneDrive signed out)
+    await lap.evaluate("window.realGet = FileSystemDirectoryHandle.prototype.getFileHandle; FileSystemDirectoryHandle.prototype.getFileHandle = async () => { throw new DOMException('folder not found', 'NotFoundError'); }; document.querySelector('#alert').textContent = ''; true");
+    await lap.evaluate(click('#l-backup'));
+    ok('folder cannot be used: saved to Downloads instead, and says so', await said(lap, '/could not be used: folder not found. Backup saved to Downloads instead: winter_backup_/'), await lap.evaluate(text('#alert')));
+    await lap.evaluate("FileSystemDirectoryHandle.prototype.getFileHandle = window.realGet; true");
+    await lap.evaluate('BACKUP.write().then(() => true)');
     await tag(lap, 'EK80', 'after the folder was chosen');
     ok('a new entry reaches the backup folder by itself', await lap.waitFor(`${read}.then(f => f[0][1] === ${f1[0][1] + 1})`, 30000), [f1, await lap.evaluate(read)]);
     ok('one file per day', (await lap.evaluate(read)).length === 1 && /^\d{4}-\d\d-\d\d_winter_Laptop-1_\w+\.json$/.test(f1[0][0]), f1);
@@ -182,7 +200,7 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     ok('after clearing the log a new file is started', (await lap.evaluate(read)).length === 2, [await lap.evaluate(read), wrote]);
 
     // ---------- shared folder: each device drops its file, one tap merges (OneDrive does the copying) ----------
-    const names = `(async () => { const d = await navigator.storage.getDirectory(), out = {}; for await (const [k, h] of d.entries()) out[k] = await (await h.getFile()).text(); return out; })()`;
+    const names = `(async () => { const d = await navigator.storage.getDirectory(), out = {}; for await (const [k, h] of d.entries()) if (!k.endsWith('.zip')) out[k] = await (await h.getFile()).text(); return out; })()`;
     const put = (b, f, t) => b.evaluate(`(async () => { const d = await navigator.storage.getDirectory(), w = await (await d.getFileHandle(${JSON.stringify(f)}, { create: true })).createWritable(); await w.write(${JSON.stringify(t)}); await w.close(); })().then(() => true)`);
     await fast.evaluate('navigator.storage.getDirectory().then(d => BACKUP._use(d)).then(() => true)');
     await tag(fast, 'Skiff', 'new on laptop 2');
@@ -192,6 +210,7 @@ const ready = 'APP.state.cfg && LOG._st.ready';
     console.log(`     bytes per track point: ${Math.round(JSON.stringify(mine.stores.track_points).length / mine.stores.track_points.length)}`);
     await put(lap, shared[0][0], shared[0][1]);
     await put(lap, 'winter_Tablet_arriving_2026-01-01.txt', '{"app":"WIN');
+    await put(lap, 'winter_everything_Laptop-2_x.zip', 'not read by the merge');
     const g1 = await lap.evaluate('BACKUP.mergeFolder()'), g2 = await lap.evaluate('BACKUP.mergeFolder()');
     ok('one tap merges the folder; a file still arriving is named, not fatal', g1.added === 1 && g1.from.length === 1 && g1.skipped.length === 1, g1);
     ok('files already merged are not read again', g2.from.length === 0 && g2.skipped.length === 1, g2);

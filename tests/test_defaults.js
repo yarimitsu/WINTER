@@ -7,7 +7,7 @@ const ok = (name, cond, got) => { if (cond) passed++; else failed++; console.log
 const shown = "APP.state.items.filter(i => APP.state.map.hasLayer(i.layer)).map(i => i.key).sort().join(' ')";
 const center = '(c => [c.lat, c.lng, APP.state.map.getZoom()])(APP.state.map.getCenter())';
 const near = (c, lat, lon) => Math.abs(c[0] - lat) < 0.02 && Math.abs(c[1] - lon) < 0.02;
-const DEFAULT_ON = 'aid birdtx cable coast contour events land modis mooring plan sumtx sumtxb track wpt';
+const DEFAULT_ON = 'birdtx cable coast contour events land modis mooring plan sumtx sumtxb track wpt';
 
 (async () => {
   const srv = await serve();
@@ -45,11 +45,36 @@ const DEFAULT_ON = 'aid birdtx cable coast contour events land modis mooring pla
     await b.shot('d2_lost.png');
     await b.evaluate("document.querySelector('#tabs button[data-tab=log]').click(); true"); await sleep(1500); await b.shot('d3_lost_log.png');
     await b.evaluate("document.querySelector('#tabs button[data-tab=nav]').click(); true");
+    ok("a laptop's rough location is never GPS lost", await b.evaluate("(() => { const f = APP.state.fix, s = f.source; f.source = 'laptop-location'; checkStale(); const h = document.querySelector('#gps-lost').classList.contains('hidden'); f.source = s; checkStale(); return h && !document.querySelector('#gps-lost').classList.contains('hidden'); })()"));
     await b.evaluate("APP.state.rec = { savedAt: Date.now() - 100000 }; checkStale(); true");
     ok('recording with no points saved is still a banner', await b.evaluate("!document.querySelector('#alert').classList.contains('hidden') && /NO track points/.test(document.querySelector('#alert').textContent)"));
     await b.evaluate('APP.state.rec = null; true');
     await b.gps(60.131, -152.61);
     ok('position back: the note goes', await b.waitFor("document.querySelector('#gps-lost').classList.contains('hidden')", 5000));
+
+    // Backup below the map: one touch, on a device nobody has named
+    const down = fs.mkdtempSync(path.join(os.tmpdir(), 'winter_down_')), zips = () => fs.readdirSync(down).filter((f) => f.endsWith('.zip'));
+    await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
+    ok('Backup is below the map, Help is gone', await b.evaluate("document.querySelector('#b-backup').offsetParent !== null || document.querySelector('#b-backup').getClientRects().length === 1") && !(await b.evaluate("/help/i.test(document.querySelector('#buttons').textContent)")));
+    await b.evaluate("document.querySelector('#m-device').classList.add('hidden'); true");      // left open by the Log tab above
+    await b.evaluate(click('#b-backup')); await b.evaluate(click('#b-backup'));
+    ok('one touch saves the zip and says so', await b.waitFor("/^Backup saved to Downloads: winter_backup_/.test(document.querySelector('#alert').textContent)", 10000), await b.evaluate(text('#alert')));
+    await b.shot('d4_backup.png'); await sleep(1000);
+    ok('one file, nothing asked', zips().length === 1 && await b.evaluate("[...document.querySelectorAll('.modal')].every(m => m.classList.contains('hidden'))"), zips());
+    for (const [w, h] of [[1280, 800], [1024, 700], [800, 1200], [400, 800]]) {
+      await b.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(400);
+      const out = await b.evaluate("[...document.querySelectorAll('#buttons button')].filter(x => { const r = x.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.bottom > innerHeight; }).map(x => x.textContent)");
+      ok(`all buttons on the screen at ${w} px`, out.length === 0, out);
+      await b.shot(`d5_${w}.png`);
+    }
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+
+    // an entry made in the first second of a minute: saving a note must not count as changing its time
+    const kept = await b.evaluate(`(async () => { const ts = Date.parse('2026-12-30T12:34:00.400Z'), e = { id: 'onthe', device_id: APP.state.cfg.device_id, logger: '', ts, kind: 'NOTE', label: 'Note', op_id: null, op_label: '', station: '', notes: '', lat: 60, lon: -152, pos_source: 'gps-device', gps_feed: 'built-in GPS', acc: 5, gps_time: ts };
+      await DB.put('events', e); LOG._st.events.push(e); await setView('all'); await new Promise(r => setTimeout(r, 300));
+      [...document.querySelectorAll('#l-table tbody tr')].find(r => r.textContent.includes('Note')).click(); document.querySelector('#me-notes').value = 'typed'; document.querySelector('#me-save').click(); await new Promise(r => setTimeout(r, 500));
+      const g = await DB.get('events', 'onthe'); LOG._st.events = LOG._st.events.filter(x => x.id !== 'onthe'); await setView('recent'); return [g.notes, g.ts === ts, 'ts_tapped' in g, g.gps_time === ts, g.pos_source]; })()`);
+    ok('an entry made on the minute keeps its time and GPS position when a note is saved', JSON.stringify(kept) === JSON.stringify(['typed', true, false, true, 'gps-device']), kept);
 
     // choices made from now on are kept
     await b.evaluate("setLayer(APP.state.items.find(i => i.key === 'rock'), true); setBase('vector'); true"); await sleep(500);

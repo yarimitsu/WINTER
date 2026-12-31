@@ -10,7 +10,7 @@
 //              'laptop-location': Windows' own guess from wifi or the internet address. Shown
 //              on the map, but never recorded: it can be far off, and entries do better with
 //              no position, which they get from another device's GPS when merged.
-//   feed     - the name of the source in the exports
+//   feed     - the name of the source in the backup's tables
 //
 // A device has one GPS or none. While a puck is connected nothing else is used.
 
@@ -55,7 +55,7 @@ const GPS = (() => {
         cog: Number.isFinite(c.heading) && c.speed > 0.3 ? c.heading : null });
     }, (e) => {
       if (puck) return;
-      status(e.code === e.PERMISSION_DENIED ? 'Location is not allowed for this site. See Help.' : `Location error: ${e.message}`, true);
+      status(e.code === e.PERMISSION_DENIED ? 'Location is not allowed for this site. Turn on Location on this device, and allow it for this site in the browser.' : `Location error: ${e.message}`, true);
     }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
   }
 

@@ -3,7 +3,7 @@
 // APP_VERSION and DATA_FILES are written by tools/release.js from the files' contents: run
 // it before every publish, or devices keep the old copy. Each map file is kept under its own
 // version, so a device downloads one again only when that file itself has changed.
-const APP_VERSION = 'd71f06ad62';
+const APP_VERSION = '70ccc834cf';
 const APP_CACHE = 'winter-app-' + APP_VERSION;
 const DATA_CACHE = 'winter-mapdata';
 const TILE_CACHE = 'winter-noaa-tiles';      // filled from the page (Options) and while viewing; never deleted here

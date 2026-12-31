@@ -210,7 +210,7 @@ const CHARTLAYERS = (() => {
     add('sound', 'Soundings (zoom in)', soundings, 'chart', false);
     add('rock', 'Rocks', rocks, 'chart', false);
     add('cable', 'Cables / pipelines', cables, 'chart');
-    add('aid', 'Lights / buoys', aids, 'chart');
+    add('aid', 'Lights / buoys', aids, 'chart', false);
     add('seabed', 'Seabed type', seabed, 'chart', false);
 
     // ---------- charted depth at a point ----------

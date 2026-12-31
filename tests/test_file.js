@@ -15,9 +15,11 @@ const ok = (name, cond, got) => { if (!cond) failed++; console.log(cond ? 'PASS'
     ok('satellite picture', await b.waitFor("APP.state.items.find(i => i.key === 'land').layer.getLayers().find(l => l.feature.geometry.type !== 'Point').options.fillOpacity === 0", 20000));
     ok('no red banner', await b.evaluate("document.querySelector('#alert').classList.contains('hidden')"), await b.evaluate("document.querySelector('#alert').textContent"));
     await b.evaluate("document.querySelector('#b-options').click(); true"); await sleep(500);
-    ok('Options says it is a test copy, and Sync time is off', await b.evaluate("document.querySelector('#o-ready').textContent.startsWith('Test copy') && document.querySelector('#o-clock').disabled && document.querySelector('#o-clock-info').textContent.startsWith('Test copy')"));
-    ok('nothing claims there is no internet', !(await b.evaluate("/internet|not saved|not synced/i.test(document.querySelector('#alert:not(.hidden)')?.textContent + ' ' + document.querySelector('#map-state:not(.hidden)')?.textContent)")));
+    ok('Options says it is a local copy, and Sync time is off', await b.evaluate("document.querySelector('#o-ready').textContent.startsWith('Local copy') && document.querySelector('#o-clock').disabled && document.querySelector('#o-clock-info').textContent.startsWith('Local copy')"));
+    ok('nothing claims there is no internet', !(await b.evaluate("/internet|not saved|not synced/i.test(document.querySelector('#alert:not(.hidden)')?.textContent)")));
     await sleep(800); await b.shot('f1_from_folder.png');
+    await b.evaluate("document.querySelector('#tabs button[data-tab=log]').click(); true"); await sleep(1500); await b.shot('f2_log.png');
+    ok('Log tab: no notice about the website', !(await b.evaluate("/oceanbight|do not log/i.test(document.body.textContent)")));
     ok('no JavaScript errors', b.errors.length === 0, b.errors);
   } catch (err) { failed++; console.log('FAIL exception', err.message); }
   b.close(); srv.close();

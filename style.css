@@ -58,8 +58,6 @@ button:disabled { opacity: .45; cursor: default; }
 #tabs button { min-height: 44px; padding: 0 14px; }
 .stale #r-sog, .stale #r-cog, .stale .of-boat #r-depth, .stale #r-pos { opacity: .4; }
 
-#map-state { position: fixed; z-index: 9; top: calc(var(--readout) + 12px); right: 12px; min-height: 44px; font-size: 15px; box-shadow: var(--shadow); }
-#map-state.bad { background: var(--danger); border-color: var(--danger); color: #fff; }
 #alert {
   position: fixed; z-index: 15; top: calc(var(--readout) + 66px); left: calc(50% + var(--logw) / 2); transform: translateX(-50%);
   width: max-content; max-width: 90vw; padding: 12px 20px; border-radius: 12px; background: var(--danger); color: #fff;
@@ -111,8 +109,6 @@ input[type=text], input[type=number], textarea, select {
 }
 select { width: auto; min-height: 52px; }
 .panel dl, .panel ul { margin: 0; }
-.panel dt { margin-top: 10px; font-weight: 700; }
-.panel dd { margin: 0; }
 .panel ul { padding-left: 20px; }
 .panel li { margin: 6px 0; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
@@ -149,7 +145,7 @@ select { width: auto; min-height: 52px; }
 
 /* ---------- log tab ---------- */
 .logmode { --logw: min(520px, 100vw); }
-.logmode #buttons, .logmode #map-state { display: none; }
+.logmode #buttons { display: none; }
 #logpanel {
   position: fixed; z-index: 11; top: var(--readout); bottom: 0; left: 0; width: var(--logw); overflow-y: scroll;
   padding: 10px 14px 40px; background: var(--deep); border-right: 1px solid var(--border);

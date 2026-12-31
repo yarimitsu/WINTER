@@ -93,6 +93,11 @@ ok('GPX has track points with time', (gpx.match(/<trkpt /g) || []).length === 2 
 
 // CSV
 ok('CSV quoting', NAV.toCSV([['a', 'b,c', 'd"e', null]]) === 'a,"b,c","d""e",\r\n', NAV.toCSV([['a', 'b,c', 'd"e', null]]));
+{
+  const z = NAV.zip([['a.csv', 'x,y\r\n'], ['winter_backup.json', '{"n":"Bird\u00f6ya"}']]), fails = (b) => { try { NAV.unzip(b, 'winter_backup.json'); return false; } catch (_) { return true; } };
+  ok('unzip reads back what zip wrote', NAV.unzip(z, 'winter_backup.json') === '{"n":"Bird\u00f6ya"}' && NAV.unzip(z, 'a.csv') === 'x,y\r\n' && NAV.unzip(z, 'none') === null);
+  ok('a zip cut short, or with a changed byte in the data, is refused', fails(z.slice(0, z.length - 1)) && fails(z.slice(0, z.length / 2)) && fails(z.slice(0, 2)) && (() => { const at = Buffer.from(z).indexOf('Bird'), c = z.slice(); c[at] ^= 1; return fails(c); })());
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

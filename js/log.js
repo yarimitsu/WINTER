@@ -3,8 +3,8 @@
 // from survey_logger, without focal follows.
 //
 // Every entry is timed at the tap. Its position is the GPS fix at that moment if
-// one is current; otherwise it is left blank and filled at export by time from
-// this device's track or an imported track (pos_source says which).
+// one is current; otherwise it is left blank and filled in the backup's tables by time
+// from this device's track or an imported track (position_source says which).
 
 const LOG = (() => {
   const $ = (s) => document.querySelector(s);
@@ -27,7 +27,6 @@ const LOG = (() => {
   // Typed on eDNA casts before there was a samples table; shown only where one was filled in
   const OLD_FIELDS = [['sample_ids', 'Sample IDs', 'text'], ['niskin_depths_m', 'Niskin depths (m)', 'text'], ['volume_l', 'Volume filtered (L)', 'number']];
   const fieldsOf = (op) => [...OP_TYPES[op.type].fields, ...OLD_FIELDS.filter(([k]) => op.fields[k])];
-  const FIELD_KEYS = [...new Set([...Object.values(OP_TYPES).flatMap((t) => t.fields), ...OLD_FIELDS].map((f) => f[0]))];
   // Water samples belong to a CTD or eDNA cast. [default type, default replicates]
   const SAMPLED = { CTD: ['nutrients', 1], EDNA: ['eDNA', 3] };
   const SAMPLE_TYPES = ['eDNA', 'nutrients', 'other'];
@@ -343,7 +342,7 @@ const LOG = (() => {
       return [...heads, tr];
     }));
     if (all.length > 300) {
-      const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="5" class="muted">${all.length - 300} older entries are in the CSV export.</td>`; tb.append(tr);
+      const tr = document.createElement('tr'); tr.innerHTML = `<td colspan="5" class="muted">${all.length - 300} older entries are not listed here. Choose a date under Show to see them.</td>`; tb.append(tr);
     }
   }
 
@@ -355,7 +354,8 @@ const LOG = (() => {
     const lat = isOp && ref.end ? r.end_lat : r.lat, lon = isOp && ref.end ? r.end_lon : r.lon;
     $('#me-title').textContent = isOp ? `${r.label} ${ref.end ? 'end' : 'start'}, ${codeOf(r)}` : (r.op_label ? `${r.op_label}: ${r.label}` : r.label);
     $('#me-time').textContent = `${NAV.fmtAK(ts)} Alaska (${NAV.fmtUTC(ts)} UTC)`;
-    $('#me-ts').value = $('#me-ts').dataset.orig = NAV.fmtAK(ts).replace(' ', 'T');
+    $('#me-ts').value = NAV.fmtAK(ts).replace(' ', 'T');
+    $('#me-ts').dataset.orig = $('#me-ts').value;        // read back: the browser drops ":00" seconds, which would look like a new time
     $('#me-station').value = r.station || '';
     $('#me-station').setAttribute('list', isOp && r.type === 'TRANSECT' ? 'dl-transects' : 'dl-stations');
     $('#me-notes').value = r.notes || '';
@@ -372,7 +372,7 @@ const LOG = (() => {
   }
   function showParsed() {
     const a = $('#me-lat').value.trim(), o = $('#me-lon').value.trim();
-    if (!a && !o) { $('#me-pos').textContent = 'No position. One will be added at export if a track covers this time.'; return; }
+    if (!a && !o) { $('#me-pos').textContent = 'No position. One will be added in the backup tables if a track covers this time.'; return; }
     const lat = NAV.parseCoord(a, false), lon = NAV.parseCoord(o, true);
     $('#me-pos').textContent = lat === null || lon === null ? 'Position not understood. Examples: 60 07.25 and 152 36.20 W, or 60.1208 and -152.6033.' : `Reads as ${NAV.fmtLatLon(lat, lon)}`;
   }
@@ -509,7 +509,7 @@ const LOG = (() => {
       const r = NAV.interpAt(st.refs, ts);
       return r ? [r.lat, r.lon, 'imported-track-interp', ''] : [null, null, '', ''];
     }
-    return { pts, devs, clocks, feeds, fill };
+    return { pts, devs, clocks, fill };
   }
 
   async function importRef(file) {
@@ -531,7 +531,7 @@ const LOG = (() => {
     $('#l-ref-info').textContent = r.length ? `${r.length} imported positions, ${NAV.fmtAK(r[0].ts).slice(0, 16)} to ${NAV.fmtAK(r[r.length - 1].ts).slice(0, 16)} (Alaska), from ${[...new Set(r.map((p) => p.file))].join(', ')}.` : 'No track imported.';
   }
 
-  // ---------- export ----------
+  // ---------- tables for the backup ----------
   const endDevice = (o) => o.end_device_id || o.device_id;
   const f6 = (v) => (v === null || v === undefined ? '' : v.toFixed(6));
   const metres = (v) => (v === null || v === undefined ? '' : v.toFixed(1));
@@ -544,81 +544,8 @@ const LOG = (() => {
     const at = transects.filter((x) => ts >= x.from && ts <= x.to);
     return at.length === 1 ? at[0].o : null;
   }
-  const ends = (out) => (out.length ? { first: NAV.akDate(out[0][0]), last: NAV.akDate(out[out.length - 1][0]) } : {});
 
-  async function buildCSV(range = ALL) {
-    const { pts, devs, clocks, fill } = await positionSources(range);
-    const wanted = (ts) => ts >= range.from && ts < range.to;       // by the time as recorded, as in the log and the backups
-    const loggerOf = (e) => (devs.get(e.device_id) || {}).label || e.logger;      // its name now, if it was named after the entry
-    const transects = st.ops.filter((o) => o.type === 'TRANSECT')
-      .map((o) => ({ o, from: clocks.trueTime(o.device_id, o.start_ts), to: o.end_ts ? clocks.trueTime(endDevice(o), o.end_ts) : Infinity }));
-    const inTransect = (ts, parent) => {
-      const o = transectFor(transects, ts, parent);
-      return o ? `${o.label}${o.station ? ' (' + o.station + ')' : ''}` : '';
-    };
-    const who = (device, ts) => {
-      const e = clocks.errorAt(device, ts);
-      return { device_id: device, clock_error_s: e === null ? '' : (e / 1000).toFixed(1), ts_utc_corrected: NAV.fmtUTC(clocks.trueTime(device, ts)) };
-    };
-    const depth = (lat, lon) => { if (lat === null) return ''; const d = APP.depthAt(lat, lon); return d ? `${d.DRVAL1 ?? ''} to ${d.DRVAL2 ?? ''}` : ''; };
-    const kn = (v) => (v === null || v === undefined ? '' : (v * NAV.KN_PER_MS).toFixed(1));
-    const cog = (v) => (v === null || v === undefined ? '' : Math.round(v));
-    const head = ['date_alaska', 'record_type', 'logger', 'entry', 'op_label', 'station', 'transect', 'ts_utc', 'ts_alaska', 'end_ts_utc', 'end_ts_alaska',
-      'duration_min', 'lat', 'lon', 'end_lat', 'end_lon', 'pos_source', 'end_pos_source', 'charted_depth_m_mllw', ...FIELD_KEYS, 'notes',
-      'gps_time_utc', 'sog_kn', 'cog_t', 'gps_feed', 'end_gps_feed', 'accuracy_m', 'device_id', 'op_id', 'clock_error_s', 'ts_utc_corrected', 'id'];
-    const out = [];
-    const blank = () => Object.fromEntries(head.map((h) => [h, '']));
-    for (const o of st.ops) {
-      const r = blank();
-      const t = clocks.trueTime(o.device_id, o.start_ts);
-      if (!wanted(o.start_ts)) continue;
-      const [lat, lon, src, feed] = fill(o.device_id, t, o.lat, o.lon, o.pos_source, o.gps_feed);
-      const [elat, elon, esrc, efeed] = o.end_ts ? fill(endDevice(o), clocks.trueTime(endDevice(o), o.end_ts), o.end_lat, o.end_lon, o.end_pos_source, o.end_gps_feed) : [null, null, '', ''];
-      Object.assign(r, { record_type: 'OP', logger: loggerOf(o), entry: OP_TYPES[o.type] ? OP_TYPES[o.type].name : o.type, op_label: o.label, station: o.station,
-        transect: o.type === 'TRANSECT' ? '' : inTransect(t), ts_utc: NAV.fmtUTC(o.start_ts), ts_alaska: NAV.fmtAK(o.start_ts),
-        end_ts_utc: NAV.fmtUTC(o.end_ts), end_ts_alaska: NAV.fmtAK(o.end_ts), duration_min: o.end_ts ? ((clocks.trueTime(endDevice(o), o.end_ts) - t) / 60000).toFixed(1) : '',
-        lat: f6(lat), lon: f6(lon), end_lat: f6(elat), end_lon: f6(elon), pos_source: src, end_pos_source: esrc, charted_depth_m_mllw: depth(lat, lon),
-        notes: o.notes, gps_time_utc: o.gps_time ? NAV.fmtUTC(o.gps_time) : '', sog_kn: kn(o.sog), cog_t: cog(o.cog), gps_feed: feed, end_gps_feed: efeed, ...who(o.device_id, o.start_ts), op_id: o.id, id: o.id });
-      for (const k of FIELD_KEYS) r[k] = o.fields[k] ?? '';
-      const taken = samplesOf(o);
-      if (taken.length) { r.sample_ids = [r.sample_ids, ...taken.map((s) => s.sample_id)].filter(Boolean).join('; '); r.niskin_depths_m = [...new Set([r.niskin_depths_m, ...taken.map((s) => s.depth_m)])].filter(Boolean).join('; '); }
-      out.push([t, r]);
-    }
-    for (const e of st.events) {
-      const r = blank();
-      const t = clocks.trueTime(e.device_id, e.ts);
-      if (!wanted(e.ts)) continue;
-      const [lat, lon, src, feed] = fill(e.device_id, t, e.lat, e.lon, e.pos_source, e.gps_feed);
-      Object.assign(r, { record_type: e.kind, logger: loggerOf(e), entry: e.label, op_label: e.op_label, station: e.station, transect: inTransect(t, e.op_id),
-        ts_utc: NAV.fmtUTC(e.ts), ts_alaska: NAV.fmtAK(e.ts), lat: f6(lat), lon: f6(lon), pos_source: src, charted_depth_m_mllw: depth(lat, lon),
-        notes: e.notes, gps_time_utc: e.gps_time ? NAV.fmtUTC(e.gps_time) : '', sog_kn: kn(e.sog), cog_t: cog(e.cog), gps_feed: feed, ...who(e.device_id, e.ts), op_id: e.op_id || '', id: e.id });
-      out.push([t, r]);
-    }
-    // Waypoints saved on the map. Their ids start with the device that made them.
-    for (const w of await DB.getLive('waypoints')) {
-      const r = blank(), device = w.id.split('_')[0], t = clocks.trueTime(device, w.created);
-      if (!wanted(w.created)) continue;
-      Object.assign(r, { record_type: 'WAYPOINT', logger: BACKUP.nameOf(devs.get(device), device), entry: w.name, transect: inTransect(t),
-        ts_utc: NAV.fmtUTC(w.created), ts_alaska: NAV.fmtAK(w.created), lat: f6(w.lat), lon: f6(w.lon), pos_source: 'waypoint', charted_depth_m_mllw: depth(w.lat, w.lon),
-        notes: w.notes, ...who(device, w.created), id: w.id });
-      out.push([t, r]);
-    }
-    for (const p of pts) {
-      const t = clocks.trueTime(p.device_id, p.ts);
-      if (!wanted(p.ts)) continue;
-      const r = blank();
-      Object.assign(r, { record_type: 'TRACK', logger: BACKUP.nameOf(devs.get(p.device_id), p.device_id), transect: inTransect(t), ts_utc: NAV.fmtUTC(p.ts), ts_alaska: NAV.fmtAK(p.ts),
-        lat: f6(p.lat), lon: f6(p.lon), pos_source: p.source === 'serial' ? 'gps-serial' : 'gps-device', gps_time_utc: p.gps_time ? NAV.fmtUTC(p.gps_time) : '',
-        sog_kn: kn(p.sog), cog_t: cog(p.cog), gps_feed: p.feed || '', accuracy_m: metres(p.acc), ...who(p.device_id, p.ts), id: p.id });
-      out.push([t, r]);
-    }
-    out.sort((a, b) => a[0] - b[0]);
-    for (const [t, r] of out) r.date_alaska = NAV.akDate(t);
-    return { csv: NAV.toCSV([head, ...out.map(([, r]) => head.map((h) => r[h]))]), n: out.length, ...ends(out) };
-  }
-
-  // ---------- related tables ----------
-  // The same data as the wide CSV, as tables joined by ids. What was typed into the fields of a cast
+  // Tables joined by ids. What was typed into the fields of a cast
   // or trawl is long: one row per value, so a new kind of measurement is new rows, not a new column.
   const EVENT_TYPE = { CTD: 'ctd', EDNA: 'edna', TRAWL: 'benthic_trawl', TRANSECT: 'acoustic_transect', MILESTONE: 'milestone', TAG: 'tag', NOTE: 'note' };
   // field: [variable, unit, a list with commas becomes one row each]
@@ -633,7 +560,7 @@ const LOG = (() => {
       ['parent_event_id', 'events.event_id of the cast, trawl or transect that a milestone or note belongs to'],
       ['transect_event_id', 'events.event_id of the acoustic transect it was logged under, or the one running at the time. Blank: none, or more than one was running'],
       ['device_id', 'devices.device_id: where it was logged'],
-      ['date_alaska', 'Alaska date of time_alaska. An export of one date takes the entries of that date in the log, so within a clock error of midnight this can be the day beside it'], ['time_alaska', 'Start, or the moment of the tap, in Alaska time'], ['time_utc', 'The same in UTC, corrected for the error of the device clock'],
+      ['date_alaska', 'Alaska date of time_alaska'], ['time_alaska', 'Start, or the moment of the tap, in Alaska time'], ['time_utc', 'The same in UTC, corrected for the error of the device clock'],
       ['end_time_utc', 'End of a cast, trawl or transect, UTC, corrected. Blank: a single moment, or not ended'],
       ['station', 'Station or transect name'],
       ['latitude', 'Decimal degrees, WGS84, at time_utc'], ['longitude', 'Decimal degrees, WGS84, at time_utc'], ['position_source', 'gps-device, gps-serial (puck), manual, waypoint; or interpolated from a track: track-interp, track-interp from (device), imported-track-interp'],
@@ -713,7 +640,6 @@ const LOG = (() => {
       ...Object.entries(TABLES).flatMap(([t, cols]) => cols.map(([c, d]) => [t, c, 'column', '', d])),
       ...Object.entries(VARIABLE).map(([k, [v, unit]]) => ['measurements', v, 'variable', unit, `${labels.get(k) || v}, as typed`]),
       ['measurements', 'charted_depth_min', 'variable', 'm', 'Shallow limit of the charted depth area at the position, MLLW'], ['measurements', 'charted_depth_max', 'variable', 'm', 'Deep limit of the charted depth area at the position, MLLW']])]);
-    const dates = [...T.events.map((r) => r.date_alaska), ...[T.track_points[0], T.track_points[T.track_points.length - 1]].filter(Boolean).map((p) => NAV.akDate(Date.parse(`${p.time_utc.replace(' ', 'T')}Z`)))].sort();
     const check = [], codeFor = new Map([...ops].map((o) => [o.id, codeOf(o)]));
     const twice = (list) => { const seen = new Set(); return [...new Set(list.filter((x) => seen.size === seen.add(x.toLowerCase()).size))]; };
     const some = (list) => list.slice(0, 4).join(', ') + (list.length > 4 ? ` and ${list.length - 4} more` : '');
@@ -725,77 +651,15 @@ const LOG = (() => {
     if (wrong.length) check.push(`depth, replicate or volume is not a number: ${some(wrong)}`);
     if (codes.length) check.push(`two devices logged a cast with the same code (the same cast twice?): ${some(codes)}`);
     if (open) check.push(`${open} entries were made while two transects were running, so they are linked to neither (was one not ended?)`);
-    return { files, check, n: T.events.length + T.track_points.length, events: T.events.length, points: T.track_points.length, first: dates[0], last: dates[dates.length - 1] };
+    return { files, check };
   }
 
-  const oneDate = (date) => ({ from: NAV.akDayStart(date), to: NAV.akDayStart(NAV.addDays(date, 1)) });
-  async function exportTables(date = null) {
-    const at = Date.now(), { files, check, n, events, points, first, last } = await buildTables(date ? oneDate(date) : APP.range());
-    if (!n) { APP.say('Nothing logged in the dates shown.', true); return; }
-    const name = APP.exportName('tables', date || first, date || last, 'zip');
-    APP.download(name, NAV.zip(files), 'application/zip');
-    exported(at, date);
-    if (check.length) APP.say(`Exported ${name}, but check: ${check.join('; ')}. Tap the entry in the log to correct it, then export again.`, true, 20000);
-    else APP.say(`Exported ${events} events and ${points} track points to ${name}.`, false, 6000);
-  }
-  function exported(at, date) {
-    if (!date && APP.coversNew(APP.state.oldestLog)) APP.saveSetting('csv_exported', String(at));
-    APP.showExportState();
-  }
-
-  // Every entry against every device's GPS: one row for each that had a position then. From the
-  // entry itself for the device it was made on ('at-tap'), from the tracks for the others.
-  async function buildFeedCSV(range = ALL) {
-    const { devs, clocks, feeds, fill } = await positionSources(range);
-    const files = new Map();
-    for (const p of st.refs) { if (!files.has(p.file)) files.set(p.file, []); files.get(p.file).push(p); }
-    const all = [...feeds, ...[...files].map(([file, pts]) => ({ device: null, name: 'imported GPX', feed: file, pts }))];
-    const head = ['date_alaska', 'record_type', 'logger', 'entry', 'op_label', 'moment', 'ts_utc_corrected', 'gps_device', 'gps_feed', 'lat', 'lon', 'accuracy_m', 'how', 'm_from_entry_position', 'entry_id'];
-    const out = [];
-    const add = (base, device, rawTs, lat0, lon0, src0, feed0, acc0) => {
-      const t = clocks.trueTime(device, rawTs);
-      if (rawTs < range.from || rawTs >= range.to) return;
-      const [lat, lon] = fill(device, t, lat0, lon0);
-      const push = (name, feed, p, acc, how) => out.push([t, [NAV.akDate(t), ...base, NAV.fmtUTC(t), name, feed, f6(p.lat), f6(p.lon), metres(acc), how,
-        lat === null ? '' : NAV.distanceM(lat, lon, p.lat, p.lon).toFixed(1)]]);
-      const own = /^gps-/.test(src0 || '');
-      if (own) push(BACKUP.nameOf(devs.get(device), device), feed0 || '', { lat: lat0, lon: lon0 }, acc0, 'at-tap');
-      for (const f of all) {
-        if (own && f.device === device) continue;
-        const p = NAV.interpAt(f.pts, t);
-        if (p) push(f.name, f.feed, p, null, 'track-interp');
-      }
-    };
-    const rowsFrom = (id, fn) => { const n = out.length; fn(); for (const r of out.slice(n)) r[1].push(id); };
-    for (const o of st.ops) {
-      rowsFrom(o.id, () => {
-        const base = (m) => ['OP', o.logger, OP_TYPES[o.type] ? OP_TYPES[o.type].name : o.type, o.label, m];
-        add(base('start'), o.device_id, o.start_ts, o.lat, o.lon, o.pos_source, o.gps_feed, o.acc);
-        if (o.end_ts) add(base('end'), endDevice(o), o.end_ts, o.end_lat, o.end_lon, o.end_pos_source, o.end_gps_feed);
-      });
-    }
-    for (const e of st.events) rowsFrom(e.id, () => add([e.kind, e.logger, e.label, e.op_label, 'entry'], e.device_id, e.ts, e.lat, e.lon, e.pos_source, e.gps_feed, e.acc));
-    out.sort((a, b) => a[0] - b[0]);
-    return { csv: NAV.toCSV([head, ...out.map(([, r]) => r)]), n: out.length, ...ends(out) };
-  }
-  // The dates chosen under Show; or one date, from its row
-  async function exportFeedCSV() {
-    const { csv, n, first, last } = await buildFeedCSV(APP.range());
-    if (!n) { APP.say('No positions in the dates shown.', true); return; }
-    const name = APP.exportName('positions_by_gps', first, last, 'csv');
-    APP.download(name, csv, 'text/csv');
-    APP.say(`Exported ${n} positions to ${name}.`, false, 6000);
-  }
-
-  async function exportCSV() {
-    const at = Date.now();
-    const { csv, n, first, last } = await buildCSV(APP.range());
-    if (!n) { APP.say('Nothing logged in the dates shown.', true); return null; }
-    const name = APP.exportName('log', first, last, 'csv');
-    APP.download(name, csv, 'text/csv');
-    exported(at);
-    APP.say(`Exported ${n} rows to ${name}.`, false, 6000);
-    return name;
+  // One touch: no name is asked for (an unnamed device's file has its code), and a second touch meanwhile does nothing
+  let backingUp = false;
+  async function backup(how = BACKUP.download) {
+    if (backingUp) return;
+    backingUp = true;
+    try { await how(); } catch (err) { console.error(err); } finally { backingUp = false; }      // it has said so on the screen
   }
 
   async function mergeFiles(files) {
@@ -856,7 +720,6 @@ const LOG = (() => {
       td(d.date); td(String(d.entries)); td(String(d.points));
       if (folder || tablet) { const ok = done[d.date] === d.mark; td(ok ? (folder ? 'saved' : 'sent') : done[d.date] ? 'changed' : 'not yet', ok ? '' : 'nopos'); } else td('-');
       const box = document.createElement('div'); box.className = 'day-btns';
-      box.append(button('Export', () => exportTables(d.date)));
       if (tablet) box.append(button('Send', () => withName(() => BACKUP.send(d.date))));
       td(box);
       return tr;
@@ -865,25 +728,19 @@ const LOG = (() => {
   function showBackup() {
     const { dir, dirState, error } = BACKUP.state(), last = Number(APP.setting('backed_up', '0'));
     const when = last ? `Last backup ${NAV.fmtAK(last).slice(5, 16)}.` : 'No backup yet.';
-    const b = $('#l-folder');
-    b.classList.toggle('hidden', !BACKUP.supported());
-    b.classList.toggle('primary', dirState !== 'on');
-    b.textContent = dirState === 'ask' ? 'Resume automatic backup' : dir ? 'Change shared folder' : 'Choose shared folder';
-    $('#l-merge-folder').classList.toggle('hidden', !dir);
-    const text = dirState === 'on' ? `Backing up by itself to "${dir}". ${when}`
-      : dirState === 'ask' ? `Automatic backup is PAUSED until you tap Resume (Chrome asks again after a restart). ${when}`
-      : dirState === 'failed' ? `Automatic backup FAILED: ${error}. Trying again. ${when}`
-      : BACKUP.supported() ? `Automatic backup is off. ${when}` : when;
-    $('#l-backup-info').textContent = text;
-    $('#l-backup-info').classList.toggle('nopos', dirState !== 'on');
-    // A laptop can keep ordinary files by itself: say so at the top until it does
-    const need = GPS.LAPTOP && location.protocol !== 'file:' && dirState !== 'on';
-    $('#l-nocopy').classList.toggle('hidden', !need);
-    $('#l-nocopy-go').classList.toggle('hidden', !BACKUP.supported());
-    $('#l-nocopy-text').textContent = !BACKUP.supported() ? 'Use Chrome or Edge on a laptop. This browser cannot save files to the shared folder by itself, so entries are saved in the browser only. To move what is already here: Back up now, then Merge backups in Chrome or Edge.'
-      : dirState === 'failed' ? `Files are NOT being saved to "${dir}": ${error}. Entries are saved in the browser only.`
-      : dirState === 'ask' ? `Saving files to "${dir}" is paused. Until you resume, new entries are saved in the browser only.`
-      : 'Entries are saved in the browser only. Choose a folder, and a file for each date is saved there too, by itself.';
+    const b = $('#l-folder'), tablet = BACKUP.canSend() && !GPS.LAPTOP, stopped = dirState === 'ask' || dirState === 'failed';
+    b.classList.toggle('hidden', !BACKUP.supported() || (tablet && dir === null));        // OneDrive on a tablet is not a folder: Send does it
+    b.textContent = dirState === 'ask' ? 'Resume shared folder' : dir !== null ? 'Change shared folder' : 'Choose shared folder';
+    $('#l-merge-folder').classList.toggle('hidden', dir === null);
+    $('#l-backup-info').textContent = `${dirState === 'on' ? `Backup saves to the shared folder "${dir}". New entries are also saved there automatically.`
+      : dirState === 'ask' ? `The shared folder "${dir}" is paused until you tap Resume or Backup (Chrome asks again after a restart).`
+      : dirState === 'failed' ? `The shared folder "${dir}" could NOT be written: ${error}. Trying again.`
+      : "Backup saves to this device's Downloads. Copy the file off the device."} ${when}`;
+    $('#l-backup-info').classList.toggle('nopos', stopped);
+    // At the top of the log only when a folder that was chosen has stopped getting files
+    $('#l-nocopy').classList.toggle('hidden', !stopped);
+    $('#l-nocopy-text').textContent = dirState === 'failed' ? `Files are NOT being saved to "${dir}": ${error}. Entries are saved in the browser only.`
+      : `Saving files to "${dir}" is paused. Until you resume, new entries are saved in the browser only.`;
     $('#l-nocopy-go').textContent = b.textContent;
   }
 
@@ -975,10 +832,7 @@ const LOG = (() => {
     $('#me-notes').oninput = draft; $('#me-station').oninput = draft;
     $('#me-delete').onclick = deleteEntry;
     $('#me-lat').oninput = showParsed; $('#me-lon').oninput = showParsed;
-    $('#l-tables').onclick = () => exportTables();
-    $('#l-csv').onclick = () => exportCSV();
-    $('#l-feedcsv').onclick = exportFeedCSV;
-    $('#l-json').onclick = BACKUP.download;
+    $('#l-backup').onclick = () => backup(BACKUP.save);
     $('#l-merge-folder').onclick = mergeFolder;
     $('#l-send').classList.toggle('hidden', !BACKUP.canSend() || GPS.LAPTOP);
     $('#l-send').onclick = () => withName(() => BACKUP.send());
@@ -987,7 +841,6 @@ const LOG = (() => {
     BACKUP.onChange(() => { showBackup(); renderDevices(); renderDaysSoon(); });
     DB.onChange((store) => { if (store !== 'track_points' && store !== 'meta' && store !== 'tags') renderDaysSoon(); });
     APP.onView(() => { renderTable(); drawMap(); });
-    $('#l-local').classList.toggle('hidden', location.protocol !== 'file:');
     $('#l-json-in').onclick = () => $('#l-json-file').click();
     $('#l-json-file').onchange = (e) => { mergeFiles(e.target.files).finally(() => { e.target.value = ''; }); };
     $('#l-ref-in').onclick = () => $('#l-ref-file').click();
@@ -996,7 +849,7 @@ const LOG = (() => {
     $('#l-clear').onclick = openClear;
     $('#mc-input').oninput = () => { $('#mc-confirm').disabled = $('#mc-input').value.trim().toUpperCase() !== 'CLEAR'; };
     $('#mc-export').onclick = async () => {
-      try { $('#mc-result').textContent = `Saved ${await BACKUP.download()}.`; } catch (err) { $('#mc-result').textContent = `Export FAILED: ${err.message}. Do not clear.`; }
+      try { const name = await BACKUP.download(); $('#mc-result').textContent = name ? `Saved ${name}.` : 'No backup made yet. Do not clear.'; } catch (err) { $('#mc-result').textContent = `Backup FAILED: ${err.message}. Do not clear.`; }
     };
     $('#mc-cancel').onclick = () => $('#m-clear').classList.add('hidden');
     $('#mc-confirm').onclick = doClear;
@@ -1026,5 +879,5 @@ const LOG = (() => {
 
   APP.ready.then(init).catch((err) => console.error(err));
 
-  return { shown, addNote, withName, OP_TYPES, buildCSV, buildFeedCSV, buildTables, _st: st };
+  return { shown, addNote, backup, withName, OP_TYPES, buildTables, _st: st };
 })();

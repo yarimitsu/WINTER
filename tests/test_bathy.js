@@ -22,11 +22,11 @@ const has = (key) => `APP.state.map.hasLayer(APP.state.items.find(i => i.key ===
     for (const [n, z] of [['m1_wide', 8], ['m2_mid', 11]]) { await b.evaluate(`APP.state.map.setView([60.08, -152.6], ${z}, { animate: false }); true`); await sleep(1200); await b.shot(`${n}.png`); }
     await b.evaluate(click('#b-gps'));
     await b.waitFor('APP.state.fix');
-    ok('chart depth by default, grid not read', (await b.evaluate(text('#r-where'))) === 'Charted depth at boat' && !(await b.evaluate('BATHY.ready()')));
     await b.evaluate(click('#b-layers'));
-    await b.evaluate(pick('Bathymetry'));
+    ok('bathymetry is the default base map', (await b.evaluate("document.querySelector('#base-list input:checked').parentElement.textContent")).startsWith('Bathymetry'));
     ok('grid loads', await b.waitFor('BATHY.ready()'));
-    ok('readout switches to the grid', (await b.evaluate(text('#r-where'))) === 'Grid depth at boat', await b.evaluate(text('#r-where')));
+    await b.waitFor("document.querySelector('#r-where').textContent.startsWith('Grid')", 5000);
+    ok('readout is from the grid', (await b.evaluate(text('#r-where'))) === 'Grid depth at boat', await b.evaluate(text('#r-where')));
     // read from CI_bath.tif with terra, bilinear
     const got = await b.evaluate('[[60.12,-152.60],[60.10,-152.55],[60.05,-152.40],[59.9,-152.3]].map(([y, x]) => BATHY.depthAt(y, x))');
     const want = [12.79, 9.16, 41.49, 75.99];

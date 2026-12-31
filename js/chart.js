@@ -1,6 +1,7 @@
 // chart.js - the vector chart and project layers from data/chart_data.js (built by
-// scripts/build_chart_viewer.R, the same file the chart viewer uses). Styles and
-// depth bins match chart_viewer/index.html.
+// scripts/build_chart_viewer.R, the same file the chart viewer uses). Depth bins and most
+// styles match chart_viewer/index.html; the pilot transects do not (thin black here). The file
+// also holds wrecks, obstructions and ENC coverage, which this app does not show.
 //
 // build() returns the layer list for the Layers panel, a charted-depth lookup,
 // and the lines and points that can be navigated to.
@@ -8,7 +9,6 @@
 const CHARTLAYERS = (() => {
   const props = (f) => f.properties || {};
   const WATLEV = { 1: 'partly submerged at HW', 2: 'always dry', 3: 'always under water', 4: 'covers and uncovers', 5: 'awash', 6: 'subject to flooding', 7: 'floating' };
-  const CATOBS = { 1: 'snag/stump', 2: 'wellhead', 3: 'diffuser', 4: 'crib', 5: 'fish haven', 6: 'foul area', 7: 'foul ground', 8: 'ice boom', 9: 'ground tackle', 10: 'boom' };
 
   // Shallowest charted depth bins (m, MLLW): the ENC's own fathom bands
   const DEPTH_BINS = [
@@ -38,21 +38,16 @@ const CHARTLAYERS = (() => {
     contour: svg('<path d="M1 10 Q8 2 14 8 T23 4" fill="none" stroke="#1d3b5c" stroke-width="1.2"/>'),
     sound: svg('<text x="12" y="11" text-anchor="middle" font-size="10" fill="#234">12.8</text>'),
     rock: svg('<text x="12" y="12" text-anchor="middle" font-size="14" font-weight="bold" fill="#c00">+</text>'),
-    obstr: svg('<rect x="2" y="2" width="20" height="10" fill="#c00" fill-opacity=".25" stroke="#c00" stroke-dasharray="4 3"/>'),
-    wreck: svg('<text x="12" y="12" text-anchor="middle" font-size="13" font-weight="bold" fill="#c00">&#10006;</text>'),
     cable: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#a0a" stroke-width="1.5" stroke-dasharray="6 4"/>'),
     aid: svg('<circle cx="12" cy="7" r="4" fill="#a0a" fill-opacity=".8" stroke="#a0a"/>'),
     seabed: svg('<rect x="2" y="2" width="20" height="10" fill="#7a5230" fill-opacity=".15" stroke="#7a5230" stroke-dasharray="2 3"/>'),
     mooring: svg('<text x="12" y="12" text-anchor="middle" font-size="15" fill="#d62">&#10033;</text>'),
-    buffer: svg('<circle cx="12" cy="7" r="6" fill="#d62" fill-opacity=".15" stroke="#d62"/>'),
     sumtx: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#333" stroke-width="1.5" stroke-dasharray="6 4"/>'),
-    sumtxb: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#e6007e" stroke-width="4"/>'),
+    sumtxb: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#000" stroke-width="2"/>'),
     birdtx: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#8b0000" stroke-width="3"/>'),
-    cover: svg('<rect x="2" y="2" width="20" height="10" fill="none" stroke="#888" stroke-dasharray="6 4"/>'),
     edna: svg('<circle cx="12" cy="7" r="5" fill="#fc0" stroke="#000"/>'),
     trawl: svg('<circle cx="12" cy="7" r="5" fill="#000" fill-opacity=".7" stroke="#000"/>'),
     plan: svg('<circle cx="12" cy="7" r="5" fill="#8b0000" stroke="#fff"/>'),
-    planline: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#00a6a6" stroke-width="3" stroke-dasharray="8 3"/>'),
     wpt: svg('<path d="M12 13C8 9 6 7 6 5a6 6 0 0 1 12 0c0 2-2 4-6 8Z" fill="#ffd23f" stroke="#0b2a3a" stroke-width="1.2"/>'),
     track: svg('<line x1="1" y1="7" x2="23" y2="7" stroke="#ff5a1f" stroke-width="2.5"/>'),
     events: svg('<circle cx="7" cy="7" r="4" fill="#1f77b4"/><circle cx="17" cy="7" r="4" fill="#2ca02c"/>'),
@@ -158,9 +153,6 @@ const CHARTLAYERS = (() => {
       pointToLayer: (f, ll) => L.circleMarker(ll, { renderer, radius: 3, color: '#7a5230', weight: 1, fillOpacity: 0.5 }),
       style: { color: '#7a5230', weight: 1, fillOpacity: 0.15, dashArray: '2 3' },
       onEachFeature: (f, l) => l.bindPopup('<b>Seabed (S-57 NATSUR/NATQUA codes)</b>' + popupTable(props(f))) });
-    const wrecks = L.geoJSON(C.wrecks, {
-      pointToLayer: (f, ll) => L.marker(ll, { icon: L.divIcon({ className: '', html: "<span style='color:#c00;font-weight:bold;font-size:15px'>&#10006;</span>", iconSize: [14, 14] }) }),
-      onEachFeature: (f, l) => l.bindPopup('<b>Wreck</b>' + popupTable(props(f))) });
     const cables = L.geoJSON({ type: 'FeatureCollection', features: [...(C.cblsub?.features || []), ...(C.pipsol?.features || [])] },
       { renderer, style: { color: '#a0a', weight: 1.5, dashArray: '6 4' }, onEachFeature: (f, l) => l.bindPopup('<b>Cable / pipeline</b>' + popupTable(props(f))) });
     const aids = L.geoJSON({ type: 'FeatureCollection', features: [...(C.lights?.features || []), ...(C.boylat?.features || [])] },
@@ -170,10 +162,6 @@ const CHARTLAYERS = (() => {
     const rocks = L.geoJSON(C.uwtroc, { renderer,
       pointToLayer: (f, ll) => L.circleMarker(ll, { renderer, radius: 2.5, color: '#c00', weight: 1.5, fillColor: '#fff', fillOpacity: 1 }),
       onEachFeature: (f, l) => { const p = props(f); l.bindPopup(`<b>Rock</b><br>${WATLEV[p.WATLEV] || 'water level n/a'}<br>Depth: ${p.VALSOU ?? 'n/a'} m`); } });
-    const obstr = L.geoJSON(C.obstrn, { renderer, style: { color: '#c00', weight: 1.5, fillColor: '#c00', fillOpacity: 0.25, dashArray: '4 3' },
-      pointToLayer: (f, ll) => L.circleMarker(ll, { renderer, radius: 6, color: '#c00', fillOpacity: 0.4 }),
-      onEachFeature: (f, l) => { const p = props(f); l.bindPopup(`<b>Obstruction</b>: ${CATOBS[p.CATOBS] || 'type n/a'}<br>${WATLEV[p.WATLEV] || ''}<br>${NAV.esc(p.OBJNAM || '')} ${p.VALSOU != null ? '(' + p.VALSOU + ' m)' : ''}<br>${NAV.esc(p.INFORM || '')}`); } });
-    const coverage = L.geoJSON(C.cover, { renderer, interactive: false, style: { color: '#888', weight: 1, fill: false, dashArray: '6 4' } });
 
     // Soundings: only those in view, at zoom 12+ (about 21,000 in the file)
     const soundings = L.layerGroup();
@@ -195,13 +183,11 @@ const CHARTLAYERS = (() => {
     const mooringIcon = L.divIcon({ className: '', html: "<span style='font-size:20px;color:#d62;text-shadow:0 0 2px #fff'>&#10033;</span>", iconSize: [20, 20], iconAnchor: [10, 10] });
     const moorings = L.geoJSON(C.moorings, { pointToLayer: (f, ll) => L.marker(ll, { icon: mooringIcon }),
       onEachFeature: pointPopup((f) => props(f).type || 'Mooring', (f) => popupTable(props(f))) });
-    const buffer = L.layerGroup((C.moorings?.features || []).map((f) => L.circle([f.geometry.coordinates[1], f.geometry.coordinates[0]],
-      { renderer, radius: 250, color: '#d62', weight: 1, fillOpacity: 0.12, interactive: false })));
     const txName = (f) => `Transect ${props(f).Transect}`;
     const birdName = (f) => `Bird transect ${props(f).Transect}`;
     const birdTx = L.geoJSON(C.bird_tx, { renderer, style: { color: '#8b0000', weight: 4 }, onEachFeature: linePopup(birdName) });
     const summerTx = C.summer_tx ? L.geoJSON(C.summer_tx, { renderer, style: { color: '#333', weight: 2, dashArray: '6 4' }, onEachFeature: linePopup(txName) }) : null;
-    const summerTxB = C.summer_tx_bbox ? L.geoJSON(C.summer_tx_bbox, { renderer, style: { color: '#e6007e', weight: 5 }, onEachFeature: linePopup(txName) }) : null;
+    const summerTxB = C.summer_tx_bbox ? L.geoJSON(C.summer_tx_bbox, { renderer, style: { color: '#000', weight: 2 }, onEachFeature: linePopup(txName) }) : null;
     const ednaPrev = C.edna_prev ? L.geoJSON(C.edna_prev, { renderer,
       pointToLayer: (f, ll) => L.circleMarker(ll, { renderer, radius: 6, color: '#000', fillColor: '#fc0', fillOpacity: 0.9, weight: 1 }),
       onEachFeature: pointPopup((f) => `eDNA ${props(f).station_number}`, (f) => popupTable(props(f))) }) : null;
@@ -211,25 +197,21 @@ const CHARTLAYERS = (() => {
 
     // Order = list order in the Layers panel. Project layers first.
     add('birdtx', 'Marine bird transects', birdTx, 'project');
-    if (summerTxB) add('sumtxb', 'Acoustic transects, pilot area', summerTxB, 'project');
+    if (summerTxB) add('sumtxb', 'WINTER (pilot) acoustic transects', summerTxB, 'project');
     if (summerTx) add('sumtx', 'Acoustic transects, all summer', summerTx, 'project');
     add('mooring', 'Moorings (Tuxedni 26-27)', moorings, 'project');
-    add('buffer', 'Mooring 250 m buffer', buffer, 'project');
     if (ednaPrev) add('edna', 'Previous eDNA 2021-23', ednaPrev, 'project', false);
     if (trawl) add('trawl', 'Beam trawl 2024', trawl, 'project', false);
-    add('depth', 'Depth areas (shallowest charted depth)', depare, 'chart');
+    add('depth', 'Depth areas (shallowest charted depth)', depare, 'chart', false);     // would cover the bathymetry, the default base map
     add('land', 'Land', land, 'chart');
     add('modis', 'Satellite picture on land (NASA MODIS, 11 March 2023)', modis, 'chart');
     add('coast', 'Coastline', coast, 'chart');
     add('contour', 'Depth contours', contours, 'chart');
-    add('sound', 'Soundings (zoom in)', soundings, 'chart');
-    add('rock', 'Rocks', rocks, 'chart');
-    add('obstr', 'Obstructions / foul areas', obstr, 'chart');
-    add('wreck', 'Wrecks', wrecks, 'chart');
+    add('sound', 'Soundings (zoom in)', soundings, 'chart', false);
+    add('rock', 'Rocks', rocks, 'chart', false);
     add('cable', 'Cables / pipelines', cables, 'chart');
     add('aid', 'Lights / buoys', aids, 'chart');
     add('seabed', 'Seabed type', seabed, 'chart', false);
-    add('cover', 'ENC coverage', coverage, 'chart', false);
 
     // ---------- charted depth at a point ----------
     const dIndex = (C.depare?.features || []).map((f) => ({ b: bboxOf(f.geometry), f }));

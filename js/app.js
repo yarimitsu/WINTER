@@ -20,13 +20,16 @@ const NOAA_URL = 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAC
 const NOAA_CACHE = 'winter-noaa-tiles';
 // Homer and Kachemak Bay to Tuxedni and Chinitna bays
 const SURVEY_AREA = { s: 59.45, w: -153.35, n: 60.45, e: -151.2 };
+// The map opens here, and follows the device only while it is here. The extent of the vector chart.
+const COOK_INLET = { s: 58.8, w: -154.2, n: 61.5, e: -149.4 };
+const inCookInlet = (lat, lon) => lat >= COOK_INLET.s && lat <= COOK_INLET.n && lon >= COOK_INLET.w && lon <= COOK_INLET.e;
 const NOAA_ZOOMS = [8, 9, 10, 11, 12, 13];
 const NOAA_ZOOMS_TUXEDNI = { z: 14, s: 59.95, w: -152.95, n: 60.3, e: -152.4 };   // extra detail in the priority area
 
 const state = {
   view: 'recent', dates: [], viewListeners: [],
   map: null, cfg: null, chart: null, items: [], unit: 'ft',
-  fix: null, course: null, follow: true, stale: false, gpsError: '', msgUntil: 0,
+  fix: null, inArea: false, course: null, follow: true, stale: false, gpsError: '', msgUntil: 0,
   waypoints: [], plan: [], tracks: [], rec: null, target: null, editing: null,
   mouse: null, touched: null, appSaved: false, chartLoaded: false,
   fixListeners: [], statusListeners: [], chartListeners: [], trackListeners: [],
@@ -34,6 +37,13 @@ const state = {
 
 function setting(k, def) { try { const v = localStorage.getItem('winter_' + k); return v === null ? def : v; } catch (_) { return def; } }
 function saveSetting(k, v) { try { localStorage.setItem('winter_' + k, v); } catch (_) { /* storage blocked */ } }
+// When the default layers change, choices saved on a device under the old defaults are dropped
+// once, or the new defaults would never show there. Raise the number to do it again.
+const DEFAULTS_VERSION = '2';
+if (setting('defaults', '') !== DEFAULTS_VERSION) {
+  try { localStorage.removeItem('winter_layers'); localStorage.removeItem('winter_base'); } catch (_) { /* storage blocked */ }
+  saveSetting('defaults', DEFAULTS_VERSION);
+}
 const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const fixNow = () => (state.fix && Date.now() - state.fix.ts <= STALE_MS ? state.fix : null);
 
@@ -75,8 +85,8 @@ const BASES = {
 };
 // Canvas draw order, bottom to top. Re-applied after every toggle, because a layer
 // switched back on would otherwise be painted over everything else.
-const DRAW_ORDER = ['depth', 'land', 'cover', 'contour', 'coast', 'seabed', 'cable', 'obstr', 'aid', 'rock', 'buffer',
-  'sumtx', 'sumtxb', 'birdtx', 'edna', 'trawl', 'planline', 'track', 'events'];
+const DRAW_ORDER = ['depth', 'land', 'contour', 'coast', 'seabed', 'cable', 'aid', 'rock',
+  'sumtx', 'sumtxb', 'birdtx', 'edna', 'trawl', 'track', 'events'];
 
 function initMap() {
   const renderer = L.canvas({ padding: 0.3, tolerance: 10 });     // generous tap tolerance for lines on a touch screen
@@ -91,7 +101,7 @@ function initMap() {
   BASES.imagery.layer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 17 });
   let v;
   try { v = JSON.parse(setting('view', 'null')); } catch (_) { v = null; }
-  if (v) m.setView([v[0], v[1]], v[2]); else m.setView([60.05, -152.4], 9);
+  if (v && inCookInlet(v[0], v[1])) m.setView([v[0], v[1]], v[2]); else m.setView([60.05, -152.4], 9);
   m.on('moveend', () => { const c = m.getCenter(); saveSetting('view', JSON.stringify([c.lat, c.lng, m.getZoom()])); });
   m.on('dragstart', () => setFollow(false));
   m.on('contextmenu', (e) => { if ($('#p-edit').classList.contains('hidden')) editWaypoint({ lat: e.latlng.lat, lon: e.latlng.lng }); });
@@ -102,7 +112,6 @@ function initMap() {
   state.runLine = L.polyline([], { color: '#00e5ff', weight: 7, opacity: 0.7, interactive: false });
   state.wptLayer = L.layerGroup();
   state.planLayer = L.layerGroup();
-  state.planLineLayer = L.layerGroup();
   state.trackLayer = L.layerGroup();
   state.eventLayer = L.layerGroup();
   state.cross = L.marker([0, 0], { icon: crossIcon, interactive: false, keyboard: false });
@@ -236,7 +245,7 @@ async function loadChart() {
   const mine = state.items.slice();          // survey/mine layers were added first
   state.items = [...mine, ...state.chart.items];
   for (const it of state.chart.items) addAndRestore(it);
-  setBase(setting('base', 'vector'), false);
+  setBase(setting('base', 'bathy'), false);
   restack();
   renderLayersPanel();
   state.chartLoaded = true;
@@ -247,23 +256,17 @@ async function loadChart() {
   for (const fn of state.chartListeners) fn();
 }
 
-// Planned stations and lines: data/plan.gpx, published with the app
+// Planned stations: data/plan.gpx, published with the app
 async function loadPlan() {
   try {
     const gpx = new TextDecoder().decode(await readData('data/plan.gpx'));
     const doc = new DOMParser().parseFromString(gpx, 'application/xml');
-    const { waypoints, lines } = NAV.fromGPX(doc);
+    const { waypoints } = NAV.fromGPX(doc);
     state.plan = waypoints;
     for (const w of waypoints) {
       const mk = L.marker([w.lat, w.lon], { icon: planIcon }).addTo(state.planLayer);
       mk.bindTooltip(NAV.esc(w.name), { permanent: true, direction: 'right', offset: [10, 0], className: 'plabel' });
       mk.bindPopup(() => pointPopup(w.name, w.notes, w.lat, w.lon));
-    }
-    for (const ln of lines) {
-      const pts = ln.segments.flat().map((p) => [p.lat, p.lon]);
-      if (pts.length < 2) continue;
-      L.polyline(pts, { color: '#00a6a6', weight: 4, dashArray: '10 4' }).addTo(state.planLineLayer)
-        .bindPopup(() => linePopup(ln.name, pts));
     }
     renderWaypoints();
     for (const fn of state.chartListeners) fn();
@@ -286,16 +289,12 @@ function popupBox(title, html, buttons) {
 }
 const pointPopup = (name, notes, lat, lon) => popupBox(name, `<div class="sub">${notes ? NAV.esc(notes) + '<br>' : ''}${NAV.fmtLatLon(lat, lon)}</div>`,
   [['Go to', () => goTo({ kind: 'point', name, lat, lon })]]);
-function linePopup(name, pts) {
-  const a = pts[0], b = pts[pts.length - 1], nA = NAV.endName(a, b), nB = NAV.endName(b, a);
-  return popupBox(name, '', [[`Run line ${nA} → ${nB}`, () => runLine(name, pts)], [`Run line ${nB} → ${nA}`, () => runLine(name, pts.slice().reverse())]]);
-}
 
 // ---------- GPS ----------
 function setFollow(on) {
   state.follow = on;
   if (on && !GPS.watching()) startGPS();
-  if (on && state.fix) state.map.setView([state.fix.lat, state.fix.lon], Math.max(state.map.getZoom(), 12));
+  if (on && state.fix && inCookInlet(state.fix.lat, state.fix.lon)) state.map.setView([state.fix.lat, state.fix.lon], Math.max(state.map.getZoom(), 12));
 }
 
 function startGPS() {
@@ -326,14 +325,18 @@ function onFix(f) {
   state.boat.setIcon(state.course === null ? dotIcon : boatIcon);
   const svg = state.boat.getElement() && state.boat.getElement().querySelector('svg');
   if (svg && state.course !== null) svg.style.transform = `rotate(${state.course}deg)`;
-  if (state.follow && first) setFollow(true);
-  else if (state.follow) state.map.panTo(ll, { animate: false });
+  // Away from Cook Inlet (at home, say) the position is shown in the readout but the map stays
+  const inside = inCookInlet(f.lat, f.lon), arrived = inside && !state.inArea;
+  state.inArea = inside;
+  if (state.follow && arrived) setFollow(true);
+  else if (state.follow && inside) state.map.panTo(ll, { animate: false });
   $('#b-gps').classList.add('hidden');
   $('#r-sog').textContent = NAV.fmtSpeed(f.sog);
   $('#r-cog').textContent = state.course !== null ? NAV.fmtBearing(state.course) : '-';
   $('#r-pos').textContent = NAV.fmtLatLon(f.lat, f.lon);
   $('#r-acc').textContent = f.acc ? `±${Math.round(f.acc)} m` : '';
   $('#r-src').textContent = f.source === 'serial' ? '(GPS puck)' : f.source === 'laptop-location' ? '(rough, not recorded)' : '';
+  if (!inside) $('#r-src').textContent += ' (outside Cook Inlet)';
   checkStale();
   updateGoto();
   recordFix(f);
@@ -349,14 +352,16 @@ function onGpsStatus(msg, bad) {
 }
 
 // A position that stopped updating looks the same as a boat that stopped moving,
-// so a lost signal is announced.
+// so a lost signal is announced: small, in the corner of the map, with the readout dimmed.
 function checkStale() {
   const age = state.fix ? Date.now() - state.fix.ts : Infinity;
   state.stale = age > STALE_MS;
   document.body.classList.toggle('stale', state.stale && !!state.fix);
+  const lost = state.fix && state.stale && !state.gpsError;
+  $('#gps-lost').classList.toggle('hidden', !lost);
+  if (lost) $('#gps-lost').textContent = `GPS lost, ${age < 120000 ? `${Math.round(age / 1000)} s` : `${Math.round(age / 60000)} min`}`;
   if (Date.now() < state.msgUntil) return;
   if (state.gpsError) showAlert(state.gpsError, true, false);
-  else if (state.fix && state.stale) showAlert(`GPS LOST. Position is ${Math.round(age / 1000)} seconds old.`, true, false);
   else if (state.rec && Date.now() - state.rec.savedAt > 90000) {
     showAlert(`Recording is on, but NO track points are being saved: ${state.rec.rough ? `this device's location is too rough (±${Math.round(state.rec.rough)} m)` : GPS.LAPTOP && !GPS.serial() ? 'no GPS puck is connected' : 'no GPS position'}.`, true, false);
   }
@@ -1028,7 +1033,6 @@ async function init() {
   setUnit(setting('unit', 'ft'));
   // Survey and mine layers first in the panel; the chart's own come after it loads
   addItem('plan', 'eDNA sites (plan)', state.planLayer, 'mine');
-  addItem('planline', 'Planned lines', state.planLineLayer, 'mine');
   addItem('wpt', 'My waypoints', state.wptLayer, 'mine');
   addItem('track', 'Tracks', state.trackLayer, 'mine');
   addItem('events', 'Log entries', state.eventLayer, 'mine');

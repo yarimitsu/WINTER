@@ -29,6 +29,7 @@
 
 <button id="map-state" class="hidden"></button>
 <div id="alert" class="hidden" role="alert"></div>
+<div id="gps-lost" class="hidden"></div>
 <div id="loading">Loading chart&hellip;</div>
 
 <div id="goto" class="hidden">
@@ -129,21 +130,23 @@
   <ul>
     <li>The snowy picture on land is a NASA satellite image (MODIS, 11 March 2023), for getting your bearings. Turn it off in
       Layers. Its detail is about 250 m; use the black coastline, not the picture, for the shore.</li>
-    <li>The map stays centered on the boat until you drag it.</li>
+    <li>The map stays centered on the boat until you drag it. Outside Cook Inlet the map does not go to your position.</li>
     <li>The red arrow points the way the boat is moving; a dot when stopped. The circle shows GPS accuracy.</li>
     <li>Bearings and course are <b>true</b>. Magnetic variation here is about 14&deg;E.</li>
-    <li><b>GPS LOST</b> means the position has not updated for 15 seconds. The boat is drawn grey at its last position.</li>
+    <li><b>GPS lost</b>, in small red text at the top left of the map, means the position has not updated for 15 seconds, and says
+      how old it is. The boat is drawn grey at its last position.</li>
     <li>Keep the app on screen. Android stops the GPS when the screen is off or another app is open.</li>
   </ul>
   <h3>Depth</h3>
   <ul>
     <li>Depths are <b>charted</b> (NOAA ENC, chart datum MLLW), not a sounder reading. Cook Inlet's tide range is over
       6 m (20 ft): at low water on a minus tide there is less water than charted.</li>
-    <li>The readout gives the bottom depth estimated from the nearest charted soundings and depth contours
+    <li>With a base map other than Bathymetry (Layers), the readout gives the bottom depth estimated from the nearest charted soundings and depth contours
       (weighted by distance, kept within the charted depth area's range). Between soundings it is an estimate.</li>
-    <li>With <b>Bathymetry</b> as the base map (Layers), the readout says <b>Grid depth</b> and comes from the 50 m grid,
+    <li>With <b>Bathymetry</b> as the base map, as when the app is first opened, the readout says <b>Grid depth</b> and comes from the 50 m grid,
       Homer to Chinitna. Each cell is one depth for 50 m of seabed, so a rock or narrow shoal may not show. Where
-      the grid has no data the readout goes back to the charted depth. Use the charted depth to stay safe.</li>
+      the grid has no data the readout goes back to the charted depth. Use the charted depth to stay safe: choose <b>Vector chart</b> in Layers.</li>
+    <li>Wrecks and obstructions are not on the vector chart here. The <b>NOAA chart</b> (Layers) shows them.</li>
   </ul>
   <h3>If something is wrong</h3>
   <dl>

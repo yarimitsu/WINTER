@@ -67,6 +67,10 @@ button:disabled { opacity: .45; cursor: default; }
 }
 #alert.info { background: var(--glacier); border: 1px solid var(--primary); }
 #alert.front { z-index: 60; }
+#gps-lost {      /* beside the zoom buttons; white edge so the red reads on dark water */
+  position: fixed; z-index: 9; top: calc(var(--readout) + 10px); left: calc(var(--logw) + 72px); pointer-events: none;
+  font-size: 14px; font-weight: 700; color: #d00000; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
+}
 #loading {
   position: fixed; z-index: 12; top: calc(var(--readout) + 70px); left: calc(50% + var(--logw) / 2); transform: translateX(-50%);
   padding: 14px 22px; border-radius: 12px; background: var(--deep); border: 1px solid var(--primary); font-weight: 700;

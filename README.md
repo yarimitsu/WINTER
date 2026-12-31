@@ -43,7 +43,11 @@ app. Keep the screen on while recording a track: the tablet records nothing with
   shows distance and bearing to the start.
 - **Tap a station** (eDNA site, previous eDNA, 2024 trawl, mooring): *Go to* shows distance, bearing and time to go.
 - **Waypoints** lists saved waypoints and eDNA sites, nearest first, and the tracks below them.
-- **Layers**: base map (vector chart, 50 m bathymetry, NOAA chart, imagery) and every layer from the chart viewer.
+- **Layers**: base map (50 m bathymetry by default, vector chart, NOAA chart, imagery) and the layers from the chart viewer, except
+  wrecks, obstructions / foul areas, ENC coverage and the mooring buffer. The NOAA chart shows wrecks and obstructions.
+- **The map opens in Cook Inlet** and centers on the device only when it is there (the extent of the vector chart, 58.8 to 61.5 N,
+  149.4 to 154.2 W). Elsewhere the position is shown at the top but the map stays.
+- **GPS lost**, small and red at the top left of the map: no new position for 15 seconds.
 - **Options**: depth units (feet, fathoms, meters), installing, offline status, saving the NOAA chart, *Sync time*, storage.
 - Bearings and course are true.
 
@@ -273,7 +277,7 @@ reopen the app to use it. Do this before the cruise, not at sea.
 | `data/plan.gpx` | eDNA sites (generated) |
 | `tools/build_database.py` | Joins the exported log, CTD files and nutrients into a SQLite database |
 | `tools/release.js` | Prepare a release (see above) |
-| `tests/` | `node tests/test_nav.js` (49 checks); `node tests/test_browser.js [SHOT_DIR]` (66 checks in headless Chrome; needs Python for the export and database); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_file.js` (opened from the folder) |
+| `tests/` | `node tests/test_nav.js` (49 checks); `node tests/test_browser.js [SHOT_DIR]` (66 checks in headless Chrome; needs Python for the export and database); `node tests/test_devices.js` (three devices: crash, merge, clocks, backup folder); `node tests/test_saved.js` (maps downloaded once, then opened from the device); `node tests/test_days.js` (two surveys: dates, files per date, midnight, upgrade of older data); `node tests/test_bathy.js [SHOT_DIR]` (bathymetry base map); `node tests/test_defaults.js [SHOT_DIR]` (default layers and view, position outside Cook Inlet, GPS lost); `node tests/test_file.js` (opened from the folder) |
 | `vendor/` | Leaflet 1.9.4 and fonts, so the app needs nothing from other sites |
 
 Opening `index.html` straight from the folder also works for a look (not offline saving); its bathymetry and eDNA sites

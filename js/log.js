@@ -183,8 +183,8 @@ const LOG = (() => {
     const add = el('button', { textContent: 'Add samples' });
     add.onclick = async () => {
       const ds = depths.value.split(/[,;\s]+/).filter(Boolean), k = Number(reps.value);
-      if (ds.some((d) => badNumber('depth_m', d))) { APP.say('Depths are numbers in meters with commas between them, such as 2, 10, 45.', true, 6000); return; }
-      if (!Number.isInteger(k) || k < 1 || k > 20) { APP.say('Replicates: a number from 1 to 20.', true); return; }
+      if (ds.some((d) => badNumber('depth_m', d))) { APP.say('Depths are numbers in meters with commas between them, such as 2, 10, 45.', false, 6000); return; }
+      if (!Number.isInteger(k) || k < 1 || k > 20) { APP.say('Replicates: a number from 1 to 20.'); return; }
       add.disabled = true;
       await addSamples(op, type.value, ds.length ? ds : [''], k);
       add.disabled = false; depths.value = '';
@@ -282,7 +282,7 @@ const LOG = (() => {
 
   // Also the Note button on the map
   async function addNote() {
-    if (!st.ready) { APP.say('Still opening. Try again in a moment.', true); return; }
+    if (!st.ready) { APP.say('Still opening. Try again in a moment.'); return; }
     const e = await addEvent('NOTE', 'Note');
     if (e) openEntry({ kind: 'event', rec: e });
   }
@@ -746,7 +746,7 @@ const LOG = (() => {
 
   // ---------- clear ----------
   async function openClear() {
-    if (st.ops.some((o) => !o.end_ts)) { APP.say('End the running operations first.', true); return; }
+    if (st.ops.some((o) => !o.end_ts)) { APP.say('End the running operations first.'); return; }
     $('#mc-counts').textContent = `${st.ops.length} operations, ${st.events.length} entries, ${st.samples.filter((s) => !s.deleted).length} samples, ${st.refs.length} imported positions.`;
     $('#mc-input').value = ''; $('#mc-confirm').disabled = true; $('#mc-result').textContent = '';
     $('#m-clear').classList.remove('hidden');

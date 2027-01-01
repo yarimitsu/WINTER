@@ -344,7 +344,11 @@ function onFix(f) {
 }
 
 function onGpsStatus(msg, bad) {
-  if (bad && /not allowed|no location/i.test(msg)) state.gpsError = msg;
+  if (bad && /turn on location|no location/i.test(msg)) {
+    if (state.gpsError !== msg) say(msg, false, 8000);       // once; after that a small note in the corner
+    state.gpsError = msg;
+    if (!state.fix) { $('#r-pos').textContent = ''; $('#b-gps').classList.remove('hidden'); }      // to try again
+  }
   else if (bad && !state.fix) say(msg, true, 6000);
   for (const fn of state.statusListeners) fn(msg, bad);
   checkStale();
@@ -358,11 +362,11 @@ function checkStale() {
   document.body.classList.toggle('stale', state.stale && !!state.fix);
   // A laptop's rough location is not a GPS, and seldom updates: nothing is lost
   const lost = state.fix && state.stale && !state.gpsError && GPS.records(state.fix);
-  $('#gps-lost').classList.toggle('hidden', !lost);
+  $('#gps-lost').classList.toggle('hidden', !lost && !state.gpsError);
+  if (state.gpsError) $('#gps-lost').textContent = /^turn on/i.test(state.gpsError) ? 'Turn on location' : 'No GPS on this device';
   if (lost) $('#gps-lost').textContent = `GPS lost, ${age < 120000 ? `${Math.round(age / 1000)} s` : `${Math.round(age / 60000)} min`}`;
   if (Date.now() < state.msgUntil) return;
-  if (state.gpsError) showAlert(state.gpsError, true, false);
-  else if (state.rec && Date.now() - state.rec.savedAt > 90000) {
+  if (state.rec && Date.now() - state.rec.savedAt > 90000) {
     showAlert(`Recording is on, but NO track points are being saved: ${state.rec.rough ? `this device's location is too rough (±${Math.round(state.rec.rough)} m)` : GPS.LAPTOP && !GPS.serial() ? 'no GPS puck is connected' : 'no GPS position'}.`, true, false);
   }
   else $('#alert').classList.add('hidden');
@@ -376,13 +380,16 @@ function showDepth() {
   else if (state.touched) { place = state.touched; where = 'where touched'; }
   const grid = place && state.map.hasLayer(BASES.bathy.layer) ? BATHY.depthAt(place.lat, place.lon) : null;
   $('#r-where').textContent = `${grid === null ? 'Charted' : 'Grid'} depth ${where}`;
+  $('#r-where').dataset.short = state.mouse ? 'Depth at cursor' : state.touched ? 'Depth at tap' : 'Depth at boat';      // phones
+  $('#r-depth').classList.remove('long');
   $('#r-depth-cell').classList.toggle('of-boat', !state.mouse && !state.touched);
   if (grid !== null) { $('#r-depth').textContent = `${NAV.fmtDepthValue(grid, state.unit)} ${state.unit}`; return; }
   if (!place || !state.chart) { $('#r-depth').textContent = '-'; return; }
   const b = state.chart.bottomAt(place.lat, place.lon);
-  if (!b) { $('#r-depth').textContent = 'no chart data'; return; }
+  if (!b) { $('#r-depth').textContent = 'no data'; return; }
   $('#r-depth').textContent = b.depth !== null ? `${NAV.fmtDepthValue(b.depth, state.unit)} ${state.unit}`
     : NAV.fmtDepthRange(b.area.DRVAL1, b.area.DRVAL2, state.unit);
+  $('#r-depth').classList.toggle('long', $('#r-depth').textContent.length > 9);       // smaller on a phone
 }
 let touchTimer = null;
 function touchAt(ll) {
@@ -618,7 +625,7 @@ const newTrack = (ts) => ({ id: `${state.cfg.device_id}_${DB.uuid()}`, device_id
 let startingTrack = false;
 async function startTrack() {
   if (state.rec || startingTrack) return;
-  if (GPS.LAPTOP && !GPS.serial()) { say('Nothing to record: no GPS puck is connected (Log tab). Entries here get their positions from another device when merged.', true, 10000); return; }
+  if (GPS.LAPTOP && !GPS.serial()) { say('Nothing to record: no GPS puck is connected (Log tab). Entries here get their positions from another device when merged.', false, 8000); return; }
   if (!state.cfg) { say('NOT recording: saved data could not be opened. Close and reopen the app.', true, 10000); return; }
   startingTrack = true;
   showNow();
@@ -641,6 +648,7 @@ async function stopTrack() {
 }
 function showTrackButtons() {
   $('#b-track').setAttribute('aria-pressed', !!state.rec);
+  $('#b-menu').classList.toggle('rec', !!state.rec);       // on a phone the Track button is out of sight
   $('#b-track').textContent = state.rec ? 'Recording' : 'Track';
   for (const fn of state.trackListeners) fn(!!state.rec);
 }
@@ -918,12 +926,19 @@ async function keepAwake() {
   try { await navigator.wakeLock.request('screen'); } catch (_) { /* refused on low battery */ }
 }
 
+// ---------- phone menu ----------
+function menu(on) {
+  document.body.classList.toggle('menu', on);
+  $('#b-menu').setAttribute('aria-expanded', on);
+}
+
 // ---------- tabs ----------
 function setTab(tab) {
   document.body.classList.toggle('logmode', tab === 'log');
   $('#logpanel').classList.toggle('hidden', tab !== 'log');
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.tab === tab);
   saveSetting('tab', tab);
+  menu(false);
   panel(null);
   setTimeout(() => state.map.invalidateSize(), 50);
   if (tab === 'log' && typeof LOG !== 'undefined') LOG.shown();
@@ -939,11 +954,11 @@ function setUnit(u) {
 }
 
 function wire() {
-  $('#b-gps').onclick = () => setFollow(true);
+  $('#b-gps').onclick = () => { state.gpsError = ''; setFollow(true); };
   $('#b-mark').onclick = () => {
     const f = fixNow();
     if (!GPS.watching()) startGPS();
-    if (!f) { say('No current GPS position. Press and hold the map to mark a place instead.', true, 6000); return; }
+    if (!f) { say('No GPS position yet. Press and hold the map to mark a place.', false, 5000); return; }
     editWaypoint({ lat: f.lat, lon: f.lon });        // the position at the tap, not at Save
   };
   $('#b-note').onclick = () => LOG.addNote();
@@ -952,6 +967,9 @@ function wire() {
   $('#b-layers').onclick = () => { renderLayersPanel(); panel('p-layers'); };
   $('#b-options').onclick = () => { showReady(); panel('p-options'); };
   $('#b-backup').onclick = () => LOG.backup();
+  $('#b-menu').onclick = () => menu(!document.body.classList.contains('menu'));
+  $('#buttons').addEventListener('click', (e) => { if (e.target.closest('button')) menu(false); });
+  $('#map').addEventListener('pointerdown', () => menu(false));
   for (const b of document.querySelectorAll('.panel .close')) b.onclick = () => panel(null);
   $('#e-save').onclick = saveWaypoint;
   $('#e-delete').onclick = deleteWaypoint;
@@ -970,7 +988,10 @@ function wire() {
   $('#o-clock').onclick = syncTime;
   for (const b of document.querySelectorAll('#o-units button')) b.onclick = () => setUnit(b.dataset.u);
   for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => setTab(b.dataset.tab);
-  new ResizeObserver(() => document.documentElement.style.setProperty('--readout', `${$('#readout').offsetHeight}px`)).observe($('#readout'));
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--readout', `${$('#readout').offsetHeight}px`);
+    if (state.map) state.map.invalidateSize();        // turning a phone changes the row's height after the map was measured
+  }).observe($('#readout'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     keepAwake();

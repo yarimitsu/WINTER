@@ -55,7 +55,8 @@ const GPS = (() => {
         cog: Number.isFinite(c.heading) && c.speed > 0.3 ? c.heading : null });
     }, (e) => {
       if (puck) return;
-      status(e.code === e.PERMISSION_DENIED ? 'Location is not allowed for this site. Turn on Location on this device, and allow it for this site in the browser.' : `Location error: ${e.message}`, true);
+      status(e.code === e.PERMISSION_DENIED ? 'Turn on location on this device, and for this site in the browser.'
+        : e.code === e.TIMEOUT ? 'No GPS position yet. Still trying.' : 'No GPS position. Check that location is turned on.', true);
     }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
   }
 

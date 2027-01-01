@@ -193,7 +193,7 @@ const BACKUP = (() => {
     if (wrong.length) APP.say(`${where}. To check: ${wrong.join('; ')}. Tap an entry in the log to correct it, then tap Backup again.`, true, 20000);
     else APP.say(where, false, 8000);
   }
-  const notReady = () => { if (LOG._st.ready) return false; APP.say('Still opening. Try again in a moment.', true); return true; };
+  const notReady = () => { if (LOG._st.ready) return false; APP.say('Still opening. Try again in a moment.'); return true; };
 
   // To Downloads: the Backup button below the map, and any device with no shared folder
   async function download(problem = '') {

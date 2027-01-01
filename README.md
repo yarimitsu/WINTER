@@ -47,6 +47,8 @@ app. Keep the screen on while recording a track: the tablet records nothing with
   wrecks, obstructions / foul areas, ENC coverage and the mooring buffer. The NOAA chart shows wrecks and obstructions.
 - **The map opens in Cook Inlet** and centers on the device only when it is there (the extent of the vector chart, 58.8 to 61.5 N,
   149.4 to 154.2 W). Elsewhere the position is shown at the top but the map stays.
+- **On a phone** the speed, course, depth and position are one thin row, and the buttons are behind **Menu** (a red dot there means a track
+  is being recorded). *Log* and *Map* at the top right switch between the two. Tablets and laptops keep every button on the map.
 - **GPS lost**, small and red at the top left of the map: no new position for 15 seconds.
 - **Options**: depth units (feet, fathoms, meters), installing, offline status, saving the NOAA chart, *Sync time*, storage.
 - Bearings and course are true.
